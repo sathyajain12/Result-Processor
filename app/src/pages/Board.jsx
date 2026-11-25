@@ -6,6 +6,7 @@ import { Icon } from "../components/icons.jsx";
 import { compute, computedMessage } from "../lib/compute.js";
 import { MorningBanner } from "./MorningSummary.jsx";
 import { canSee } from "../../shared/tabs.js";
+import { programmeStats, programmeKey } from "../../shared/programme-stats.js";
 
 const FILTERS = ["All", "Campus ready", "Blocked", "Collecting", "Under review", "Approved"];
 
@@ -30,6 +31,27 @@ function CampusLine({ b }) {
     </div>
   );
 }
+
+// How many programmes are ready to publish. A tile lists its programmes in the table below; clicking it again lists all.
+function ProgrammeStrip({ t, status, setStatus }) {
+  const many = n => `${n.toLocaleString()} student${n === 1 ? "" : "s"}`;
+  const tile = (key, n, label, note) => (
+    <button key={key} type="button" className={`${key} ${status === key ? "on" : ""}`} aria-pressed={status === key}
+      onClick={() => setStatus(key)}>
+      <span>{label}</span><b>{n}</b><small>{note}</small>
+    </button>
+  );
+  const approval = [t.approved ? `${t.approved} approved` : "", t.changed ? `${t.changed} changed since approval` : ""].filter(Boolean).join(", ");
+  return (
+    <div className="stat-strip programme-strip" role="group" aria-label="Programmes">
+      {tile("all", t.total, "all programmes", "A programme in one semester counts once")}
+      {tile("ready", t.ready, "processed, ready to publish", `${many(t.readyStudents)}, none pending${approval ? `; ${approval}` : ""}`)}
+      {tile("partly", t.partly, "partly ready", `${many(t.partlyReady)} ready, ${t.partlyPending.toLocaleString()} pending`)}
+      {tile("waiting", t.waiting, "not ready yet", "No student ready")}
+    </div>
+  );
+}
+
 const EXPORTS = [["final.csv", "Final output"], ["failures.csv", "Failure list"], ["cgpa.csv", "CGPA"], ["digilocker.csv", "DigiLocker"], ["exceptions.csv", "Issues"]];
 
 export default function Board() {
@@ -59,7 +81,13 @@ function BoardBody({ s, filter, setFilter, me, busy, actions, sid }) {
     for (const k of ["students", "ready", "approved", "changed", "held", "withheld"]) t[k] = (t[k] || 0) + (b[k] || 0);
     return t;
   }, {}), [s.batches]);
-  const shown = s.batches.filter(b => filter === "All" || (filter === "Campus ready" ? campusReady(b) : b.stage.startsWith(filter)));
+  const { programmes, totals: progTotals } = useMemo(() => programmeStats(s.batches), [s.batches]);
+  const [status, setStatus] = useState("all");
+  // One choice at a time: a programme tile clears the stage filter, and a stage filter clears the tile.
+  const pickStatus = k => { setFilter("All"); setStatus(k === status ? "all" : k); };
+  const pickFilter = f => { setStatus("all"); setFilter(f); };
+  const shown = s.batches.filter(b => (status === "all" || programmes.get(programmeKey(b)).status === status)
+    && (filter === "All" || (filter === "Campus ready" ? campusReady(b) : b.stage.startsWith(filter))));
   const groups = useMemo(() => {
     const g = new Map();
     for (const b of shown) {
@@ -110,6 +138,10 @@ function BoardBody({ s, filter, setFilter, me, busy, actions, sid }) {
 
       {Object.keys(s.markSheets || {}).length > 0 && canSee(me, "marksheets") && <MorningBanner sid={sid} />}
 
+      <h2 className="strip-title">Programmes</h2>
+      <ProgrammeStrip t={progTotals} status={status} setStatus={pickStatus} />
+
+      <h2 className="strip-title">Students</h2>
       <div className="stat-strip">
         <div><b>{totals.students?.toLocaleString()}</b><span>students</span></div>
         <div><b>{(totals.ready + (totals.changed || 0)).toLocaleString()}</b><span>ready for approval</span></div>
@@ -121,7 +153,7 @@ function BoardBody({ s, filter, setFilter, me, busy, actions, sid }) {
       <div className="sheet">
         <div className="sheet-head">
           <div className="chips" role="group" aria-label="Filter batches">
-            {FILTERS.map(f => <button key={f} className={`chip ${filter === f ? "on" : ""}`} onClick={() => setFilter(f)}
+            {FILTERS.map(f => <button key={f} className={`chip ${filter === f && status === "all" ? "on" : ""}`} onClick={() => pickFilter(f)}
               title={f === "Campus ready" ? "Batches where one campus has every student ready while another campus is still pending" : undefined}>
               {f}{f === "Campus ready" && s.batches.some(campusReady) ? ` (${s.batches.filter(campusReady).length})` : ""}</button>)}
           </div>
@@ -150,7 +182,7 @@ function BoardBody({ s, filter, setFilter, me, busy, actions, sid }) {
               ])}
             </tbody>
           </table>
-          {shown.length === 0 && <EmptyState icon="batches" title={filter === "Campus ready" ? "No batch has one campus ready while another waits" : "No batches at this stage"} />}
+          {shown.length === 0 && <EmptyState icon="batches" title={filter === "Campus ready" ? "No batch has one campus ready while another waits" : status !== "all" ? "No programme here" : "No batches at this stage"} />}
         </div>
       </div>
 

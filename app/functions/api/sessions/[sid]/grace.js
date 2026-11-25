@@ -21,7 +21,7 @@ export async function onRequestGet({ env, params }) {
   const [rows, refused, batches, approvals] = await Promise.all([
     db.prepare(`SELECT r.regd_no, r.batch_key, s.name, s.campus, s.programme, s.semester,
         json_extract(p.value, '$.paperCode'), json_extract(p.value, '$.title'), json_extract(p.value, '$.credits'),
-        json_extract(p.value, '$.cie'), json_extract(p.value, '$.course.cieMax'), json_extract(p.value, '$.ese'), json_extract(p.value, '$.course.eseMax'),
+        json_extract(p.value, '$.cie'), json_extract(p.value, '$.course.cieMax'), json_extract(p.value, '$.ese'), COALESCE(json_extract(p.value, '$.overrides.eseMax'), json_extract(p.value, '$.course.eseMax')),
         json_extract(p.value, '$.grace.kind'), json_extract(p.value, '$.grace.marks'), json_extract(p.value, '$.grace.gracedMarks'),
         json_extract(p.value, '$.grace.fromPct'), json_extract(p.value, '$.grace.toPct'), json_extract(p.value, '$.grace.eseFromPct'),
         json_extract(p.value, '$.grace.eseToPct'), json_extract(p.value, '$.combPct'),

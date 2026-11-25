@@ -17,8 +17,8 @@ export function useEdits(sid, reload) {
     if (r) reload();
     return !!r;
   };
-  const revert = async id => {
-    const r = await run(async () => { await api.del(`/sessions/${enc(sid)}/overrides/${id}`); return recompute(); }, "Edit reverted to the sheet value and recomputed.");
+  const revert = async (id, message = "Edit reverted to the sheet value and recomputed.") => {
+    const r = await run(async () => { await api.del(`/sessions/${enc(sid)}/overrides/${id}`); return recompute(); }, message);
     if (r) reload();
     return !!r;
   };

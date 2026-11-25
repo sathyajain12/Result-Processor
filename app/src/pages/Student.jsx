@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { enc } from "../api.js";
-import { useSession, useCan, useLoad, NOT_ACCEPTABLE, Loading, Status, Sev, fmtGpa, fmtPct, fmtNP, fmtWhen } from "../components/ui.jsx";
+import { useSession, useCan, useLoad, NOT_ACCEPTABLE, canWithhold, Loading, Status, Sev, fmtGpa, fmtPct, fmtNP, fmtWhen } from "../components/ui.jsx";
 import OverrideDialog from "../components/OverrideDialog.jsx";
 import { Editable, CourseEditor, useEdits } from "../components/Edit.jsx";
 import DetentionReason from "../components/DetentionReason.jsx";
 import { Icon } from "../components/icons.jsx";
 
 const OVERRIDE_LABEL = {
-  mark: "Mark edited", "student-field": "Student detail edited", "course-field": "Course value changed", accept: "Issue accepted",
+  mark: "Mark edited", "student-field": "Student detail edited", "course-field": "Course value changed", accept: "Issue accepted", withhold: "Withheld until marks arrive",
   "exclude-paper": "Paper left out", "skip-validation": "Validation skipped", "exclude-student": "Student left out", "student-batch": "Batch chosen"
 };
 const FIELD_LABEL = { semCredits: "Sem-Credits", name: "Name", campus: "Campus", batch: "Batch", cieMax: "CIE maximum", eseMax: "ESE maximum",
@@ -78,6 +78,9 @@ function StudentBody({ d, sid, me, reload }) {
     );
   };
   const numeric = r && !isNaN(Number(r.publishedGpa));
+  // An override is matched to its issue by these, so they are sent exactly as the issue has them.
+  const issueOf = (e, type) => ({ type, code: e.code, batchKey: e.batchKey, regdNo: s.regdNo, paperCode: e.paperCode });
+  const withholdOf = e => d.overrides.find(o => o.type === "withhold" && !o.revokedAt && o.code === e.code && (o.paperCode || "") === (e.paperCode || ""));
 
   return (
     <>
@@ -188,8 +191,15 @@ function StudentBody({ d, sid, me, reload }) {
                   <div className="small">{e.message}
                     {(e.code === "BATCH_REROUTED" || e.code === "BATCH_AMBIGUOUS") &&
                       <DetentionReason sid={sid} regdNo={s.regdNo} value={d.detentionReason} canEdit={can.operate} onSaved={reload} />}
-                    {!e.accepted && can.operate && e.severity !== "info" && !NOT_ACCEPTABLE.has(e.code) && (
-                      <div><button className="btn quiet small" style={{ paddingLeft: 0 }} onClick={() => setOverride({ type: "accept", code: e.code, batchKey: null, regdNo: s.regdNo, paperCode: e.paperCode, ...keyParts(e.key) })}>Accept</button></div>
+                    {(e.withheld || e.accepted) && <div style={{ marginTop: 4 }}>{e.withheld ? <Status status="withheld" /> : <b>Accepted</b>}</div>}
+                    {can.operate && e.severity !== "info" && (
+                      <div className="row" style={{ gap: 4 }}>
+                        {!e.accepted && !NOT_ACCEPTABLE.has(e.code) && <button className="btn quiet small" style={{ paddingLeft: 0 }} onClick={() => setOverride(issueOf(e, "accept"))}>Accept</button>}
+                        {canWithhold({ ...e, regdNo: s.regdNo }) && <button className="btn quiet small" style={e.accepted ? { paddingLeft: 0 } : undefined} onClick={() => setOverride(issueOf(e, "withhold"))}>Withhold</button>}
+                      </div>
+                    )}
+                    {e.withheld && can.operate && withholdOf(e) && (
+                      <div><button className="btn quiet small" style={{ paddingLeft: 0 }} disabled={busy} onClick={() => revert(withholdOf(e).id, "No longer withheld, and recomputed.")}>Stop withholding</button></div>
                     )}
                   </div>
                 </div>
@@ -213,10 +223,13 @@ function StudentBody({ d, sid, me, reload }) {
                 {d.overrides.map(o => (
                   <div key={o.id} style={{ opacity: o.revokedAt ? 0.5 : 1 }}>
                     <b>{OVERRIDE_LABEL[o.type] || o.type}</b>{o.paperCode ? `, ${o.paperCode}` : ""}
-                    {o.field && <><br />{o.type === "mark" ? o.field : FIELD_LABEL[o.field] || o.field}: {o.sheetValue !== null && o.sheetValue !== undefined && o.type !== "course-field" ? <><s className="faint">{o.sheetValue}</s> → </> : ""}<b>{o.value}</b></>}
+                    {o.field && ["mark", "student-field", "course-field"].includes(o.type) && <><br />{o.type === "mark" ? o.field : FIELD_LABEL[o.field] || o.field}: {o.sheetValue !== null && o.sheetValue !== undefined && o.type !== "course-field" ? <><s className="faint">{o.sheetValue}</s> → </> : ""}<b>{o.value}</b></>}
                     <br /><span className="muted">{o.reason}, {o.by}, {fmtWhen(o.at)}{o.revokedAt ? ", replaced or reverted" : ""}</span>
                     {!o.revokedAt && canEdit && ["mark", "student-field", "course-field"].includes(o.type) && (
                       <><br /><button className="btn quiet small" style={{ paddingLeft: 0 }} disabled={busy} onClick={() => revert(o.id)}>Revert to sheet</button></>
+                    )}
+                    {!o.revokedAt && can.operate && ["accept", "withhold"].includes(o.type) && (
+                      <><br /><button className="btn quiet small" style={{ paddingLeft: 0 }} disabled={busy} onClick={() => revert(o.id, o.type === "accept" ? "Acceptance removed, and recomputed." : "No longer withheld, and recomputed.")}>{o.type === "accept" ? "Remove" : "Stop withholding"}</button></>
                     )}
                   </div>
                 ))}
@@ -228,9 +241,4 @@ function StudentBody({ d, sid, me, reload }) {
       {override && <OverrideDialog sessionId={sid} preset={override} onClose={() => setOverride(null)} onDone={reload} />}
     </>
   );
-}
-
-function keyParts(key) {
-  const [, batchKey] = key.split("|");
-  return { batchKey: batchKey || null };
 }

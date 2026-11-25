@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { processSession, compactPaper, registerEntry, sldOverrides, isSldCode, POLICY, EXCEPTION } from "../src/index.js";
+import { processSession, compactPaper, registerEntry, sldOverrides, isSldCode, ownMaxOverrides, agreedMax, POLICY, EXCEPTION } from "../src/index.js";
 
 const IA = [{ ll: 0, np: "Fails" }, { ll: 40, np: 4 }, { ll: 45, np: 5 }, { ll: 55, np: 6 }, { ll: 65, np: 7 }, { ll: 75, np: 8 }, { ll: 85, np: 9 }, { ll: 95, np: 9.5 }, { ll: 100, np: 10 }];
 const COURSE = { code: "UELL-501", title: "Literature", programmes: "BAH", semester: "V", category: "DSC", credits: 4, cieMax: 50, eseMax: 100,
@@ -61,4 +61,37 @@ test("SLD: a mark above the SLD maximum warns against that maximum", () => {
 test("SLD: an edit on the student page wins over the SLD sheet", () => {
   const edit = { type: "course-field", regdNo: "S1", paperCode: "UELL-501", field: "eseMax", value: 75, reason: "checked" };
   assert.equal(grade(37, [...sldOverrides([SHEET]), edit]).paper.result.eseComptPct, 49);   // 37 / 75
+});
+
+// One campus's sheet out of its own maximum (UENG-101 ESE at Brindavan: out of 60, the course out of 100).
+const CAMPUS = { courseCode: "UELL-501", component: "ESE", ownMax: true, fetchedMax: 60, keys: ["S1|UELL-501"] };
+
+test("Own maximum: the students on that sheet are graded out of it, and no one else", () => {
+  assert.deepEqual(ownMaxOverrides([CAMPUS]).map(x => [x.type, x.regdNo, x.paperCode, x.field, x.value]), [["course-field", "S1", "UELL-501", "eseMax", 60]]);
+  const { paper, r } = grade(44, ownMaxOverrides([CAMPUS]));
+  assert.equal(paper.result.eseComptPct, 73);
+  const e = registerEntry({ student, result: r, papers: r.papers.map(compactPaper), courses: new Map([[COURSE.code, COURSE]]) });
+  assert.deepEqual([e.rows[0].eseMarks, e.rows[0].esePct, e.rows[0].remarks], [44, 73, null]);   // not marked as SLD
+  assert.equal(grade(44, ownMaxOverrides([{ ...CAMPUS, keys: ["S2|UELL-501"] }])).paper.result.eseComptPct, 44);
+});
+
+test("Own maximum: nothing until the sheet is set to it and fetched with it", () => {
+  for (const s of [{ ...CAMPUS, ownMax: false }, { ...CAMPUS, fetchedMax: null }, { ...CAMPUS, fetchedMax: 0 }]) assert.deepEqual(ownMaxOverrides([s]), []);
+  assert.deepEqual(ownMaxOverrides([SHEET]), []);
+  assert.deepEqual(sldOverrides([CAMPUS]), []);
+});
+
+test("Own maximum: an edit on the student page wins", () => {
+  const edit = { type: "course-field", regdNo: "S1", paperCode: "UELL-501", field: "eseMax", value: 75, reason: "checked" };
+  assert.equal(grade(37, [...ownMaxOverrides([CAMPUS]), edit]).paper.result.eseComptPct, 49);
+});
+
+test("Own maximum: taken only when the sheet's marks and percentages agree with it", () => {
+  assert.equal(agreedMax(60, [{ raw: 44, percent: 73 }, { raw: 55, percent: 92 }, { raw: "A", percent: "A" }, { raw: null, percent: null }]), 60);
+  assert.equal(agreedMax(60, [{ raw: 44, percent: null }]), 60);                                // no percent column
+  assert.equal(agreedMax(60, [{ raw: 44, percent: 44 }, { raw: 39, percent: 39 }]), null);      // out of 100 after all
+  assert.equal(agreedMax(60, [{ raw: 44, percent: 73 }, { raw: 66, percent: null }]), null);    // above it
+  assert.equal(agreedMax(100, [{ raw: 44, percent: 44 }]), 100);
+  for (const bad of [null, undefined, "", 0, "x"]) assert.equal(agreedMax(bad, [{ raw: 44, percent: 44 }]), null);
+  assert.equal(agreedMax(60, [{ raw: "A", percent: "A" }]), null);
 });

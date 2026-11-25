@@ -185,6 +185,11 @@ function SheetGroups({ sid, sheets, status, setStatus, fetchOne }) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// A sheet graded out of a maximum of its own (the course has another one).
+const ownMaxNote = s => s.fetchedMax ? `Graded out of ${s.fetchedMax}`
+  : s.status === "fetched" ? `Graded out of the course maximum: its marks and percentages are not out of ${s.ownMax}`
+  : `Graded out of ${s.ownMax} from the next fetch; until then, out of the course maximum`;
+
 // fetchOne: { run(sheet), key: the sheet being fetched, blocked: a Fetch CIE / ESE run is going } (operators only).
 function SheetRows({ rows, onView: setViewing, fetchOne }) {
   return (
@@ -201,7 +206,8 @@ function SheetRows({ rows, onView: setViewing, fetchOne }) {
                 <td>{s.teacherName || "—"}{s.teacherEmail && <div className="small muted">{s.teacherEmail}</div>}</td>
                 <td className="nowrap small">{s.dueDate || "—"}</td>
                 <td><span className={`stage ${cls}`}>{label}</span>{s.lastError && <div className="small muted" style={{ maxWidth: 260 }}>{s.lastError}</div>}
-                  {s.lastChanges > 0 && s.status === "fetched" && <div className="small" style={{ color: "var(--changed)" }}>{s.lastChanges} mark{s.lastChanges === 1 ? "" : "s"} corrected at last check</div>}</td>
+                  {s.lastChanges > 0 && s.status === "fetched" && <div className="small" style={{ color: "var(--changed)" }}>{s.lastChanges} mark{s.lastChanges === 1 ? "" : "s"} corrected at last check</div>}
+                  {s.ownMax ? <div className="small muted" style={{ maxWidth: 260 }}>{ownMaxNote(s)}</div> : null}</td>
                 <td className="num nowrap">{s.marksCount ?? "—"}{s.students ? <span className="faint"> / {s.students}</span> : ""}</td>
                 <td className="small muted nowrap">{s.lastCheckedAt ? fmtWhen(s.lastCheckedAt) : "never"}</td>
                 <td className="nowrap">
@@ -370,14 +376,16 @@ function Body({ d, sid, reload, session }) {
       let msg;
       if (r.fetched) msg = `${name}: fetched, ${r.marks ?? 0}${r.students ? ` of ${r.students}` : ""} marks.${r.changes ? ` ${r.changes} mark${r.changes === 1 ? "" : "s"} changed.` : " No marks changed."}`;
       else if (r.status === "filling") msg = `${name}: not certified yet (${label}), so no marks were taken.`;
-      else if (r.status === "validation") msg = `${name}: certified but not validated yet, so no marks were taken.`;
+      else if (r.status === "validation") msg = `${name}: certified but not validated yet, so no marks were taken.${r.error ? ` ${r.error}.` : ""}`;
       else if (r.status === "reopened") msg = `${name}: the teacher has reopened the sheet; the marks fetched earlier are kept.`;
       else msg = `${name}: ${label}${r.error ? ` (${r.error})` : ""}.`;
-      if (r.changes > 0) {
+      if (r.ownMax) msg += ` Graded out of ${r.ownMax}.`;
+      else if (r.ownMax === null) msg += ` Its marks and percentages are not out of ${sheet.ownMax}, so it is graded out of the course maximum. Check the sheet.`;
+      if (r.changes > 0 || r.maxChanged) {
         const c = await runCompute(sid);
         msg += ` Results recomputed: ${c.releasable} of ${c.students} ready.`;
       }
-      toast(msg, r.fetched || r.status === "filling" || r.status === "validation" || r.status === "reopened" ? undefined : "error");
+      toast(msg, (r.fetched && r.ownMax !== null) || r.status === "filling" || r.status === "validation" || r.status === "reopened" ? undefined : "error");
     } catch (e) {
       toast(e.message, "error");
     } finally {

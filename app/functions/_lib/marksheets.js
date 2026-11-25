@@ -1,4 +1,4 @@
-import { normalizeRegdNo } from "../../../engine/src/index.js";
+import { normalizeRegdNo, agreedMax } from "../../../engine/src/index.js";
 import { all, first, run, batchInsert, parseJson } from "./db.js";
 import { readSheet, readLayout, readRanges, listSpreadsheets, SheetAccessError } from "./google.js";
 
@@ -137,14 +137,41 @@ const colLetter = n => { let s = ""; n += 1; while (n > 0) { const m = (n - 1) %
 const quote = t => `'${String(t).replace(/'/g, "''")}'`;
 const yes = v => String(v ?? "").trim().toLowerCase() === "yes";
 
+// The tabs of a file whose statement was redone: the old one kept as "Original Marks Statement" beside the new one. The new
+// one is the tab called "Marks Statement", or the only other tab with those words in its name. null for any other file.
+export function redoneTabs(layout) {
+  const tabs = (layout.sheets || []).map(s => s.properties);
+  const title = t => String(t.title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const statements = tabs.filter(t => /marks?statement/.test(title(t)));
+  const original = statements.find(t => title(t).startsWith("original"));
+  const others = statements.filter(t => !title(t).startsWith("original"));
+  const redone = others.find(t => /^marks?statement$/.test(title(t))) || (others.length === 1 ? others[0] : null);
+  return original && redone ? { original, redone } : null;
+}
+
+// Where each named cell of a Marks Statement is. In a redone file Google leaves the plain names (some or all of them) on the
+// original tab: a copied tab's names carry the tab ('Marks Statement'!totalMarks), or it has none. There the cells are taken
+// from the new tab: by its own names, else at the same place as on the original. Other files are read by their plain names.
+export function statementCells(layout) {
+  const named = layout.namedRanges || [];
+  const plain = new Map(named.map(n => [n.name, n.range]));
+  const file = redoneTabs(layout);
+  if (!file) return name => plain.get(name) || null;
+  const own = new Map(named.filter(n => (n.range?.sheetId ?? 0) === file.redone.sheetId).map(n => [n.name.slice(n.name.lastIndexOf("!") + 1), n.range]));
+  return name => {
+    const p = plain.get(name);
+    return own.get(name) || (p && (p.sheetId ?? 0) === file.original.sheetId ? { ...p, sheetId: file.redone.sheetId } : p) || null;
+  };
+}
+
 // Read one teacher's Marks Statement: certification cells and, when ready, every student's marks.
 // Same rules as the Apps Scripts: CIE needs certified + all filled; ESE also needs validation;
 // internship papers (code with -INT at characters 5-8) are taken row by row when a row is marked ready.
 export async function readMarksStatement(env, spreadsheetId, component) {
   const layout = await readLayout(env, spreadsheetId);
   const titles = new Map((layout.sheets || []).map(s => [s.properties.sheetId, s.properties.title]));
-  const named = new Map((layout.namedRanges || []).map(n => [n.name, n.range]));
-  const pick = (...names) => names.map(n => named.get(n)).find(Boolean) || null;
+  const cellOf = statementCells(layout);
+  const pick = (...names) => names.map(cellOf).find(Boolean) || null;
   const cell = r => `${quote(titles.get(r.sheetId ?? 0) ?? "Marks Statement")}!${colLetter(r.startColumnIndex ?? 0)}${(r.startRowIndex ?? 0) + 1}`;
 
   const start = pick("marksStatementRegdNoStart");
@@ -188,7 +215,11 @@ export async function readMarksStatement(env, spreadsheetId, component) {
   base.semester = studentRows.find(r => r.semester)?.semester ?? null;
 
   const complete = flags.certified && flags.allFilled;
-  if (component === "ESE" && complete && validation && !flags.validated) return { ...base, status: "validation", error: "Certified, but the validation check is not Yes" };
+  if (component === "ESE" && complete && validation && !flags.validated) {
+    // Which cell was read and what is in it, so the sheet can be put right: a template may show other cells that say Yes.
+    const found = String(values.validation ?? "").trim();
+    return { ...base, status: "validation", error: `Certified, but the validation check is not Yes: cell ${cell(validation)} ${found ? `says "${found.slice(0, 60)}"` : "is blank"}${titles.size > 1 ? `. Tabs in the file: ${[...titles.values()].slice(0, 12).map(t => `"${t}"`).join(", ")}` : ""}` };
+  }
   if (complete) return { ...base, status: "fetched", marks: studentRows };
   const internship = component === "CIE" && paperCode.substring(4, 8) === "-INT";
   if (internship && ready) {
@@ -205,11 +236,12 @@ const pairKey = (regd, paper) => `${regd}|${paper}`;
 export async function marksStatementTab(env, spreadsheetId) {
   const layout = await readLayout(env, spreadsheetId);
   const tabs = (layout.sheets || []).map(t => t.properties);
-  const start = (layout.namedRanges || []).find(n => n.name === "marksStatementRegdNoStart")?.range;
+  const cellOf = statementCells(layout);
+  const start = cellOf("marksStatementRegdNoStart");
   const tab = (start && tabs.find(t => t.sheetId === (start.sheetId ?? 0))) || tabs.find(t => /marks statement/i.test(t.title)) || tabs[0];
   if (!tab) return null;
   const onTab = r => r && (r.sheetId ?? 0) === tab.sheetId;
-  const num = (layout.namedRanges || []).find(n => n.name === "numStudentsCell" && onTab(n.range))?.range;
+  const num = onTab(cellOf("numStudentsCell")) ? cellOf("numStudentsCell") : null;
   return { gid: tab.sheetId, title: tab.title, file: layout.properties?.title ?? null,
     firstStudentRow: onTab(start) ? start.startRowIndex ?? null : null,
     numStudentsCell: num ? `${quote(tab.title)}!${colLetter(num.startColumnIndex ?? 0)}${(num.startRowIndex ?? 0) + 1}` : null };
@@ -336,21 +368,26 @@ export async function checkSheet(env, sessionId, sheet, runTag) {
   // Everything this sheet writes goes in one batch: Cloudflare's free plan allows only 50 calls per request.
   const changes = applied ? applied.added + applied.changed + applied.removed : 0;
   const stmts = applied ? applied.stmts : [];
+  // A sheet graded out of a maximum of its own (own_max): kept with the marks it came with, so it never applies to marks fetched before.
+  const ownMax = applied && sheet.own_max ? agreedMax(sheet.own_max, result.marks) : null;
+  const maxChanged = !!applied && !!sheet.own_max && ownMax !== (sheet.fetched_max ?? null);
   stmts.push(db.prepare(`UPDATE marksheets SET course_title = COALESCE(course_title, ?), teacher_name = COALESCE(teacher_name, ?), programme = COALESCE(programme, ?),
       semester = COALESCE(semester, ?), max_marks = COALESCE(max_marks, ?), status = ?, certified = ?, all_filled = ?, validated = ?, paper_code = ?, students = ?, last_error = ?,
       last_checked_at = datetime('now'), last_fetched_at = CASE WHEN ? THEN datetime('now') ELSE last_fetched_at END,
-      marks_count = COALESCE(?, marks_count), regd_nos = COALESCE(?, regd_nos), last_changes = COALESCE(?, last_changes)
+      marks_count = COALESCE(?, marks_count), regd_nos = COALESCE(?, regd_nos), last_changes = COALESCE(?, last_changes),
+      fetched_max = CASE WHEN ? THEN ? ELSE fetched_max END
     WHERE session_id = ? AND key = ?`)
     .bind(result.title ?? null, result.teacher ?? null, result.programme ?? null, result.semester ?? null, result.maxMarks ?? null,
       status, result.certified ? 1 : 0, result.allFilled ? 1 : 0, result.validated === null || result.validated === undefined ? null : result.validated ? 1 : 0,
       result.paperCode ?? null, result.students ?? null, result.error ?? null, applied ? 1 : 0,
       applied ? applied.keys.length : null, applied ? JSON.stringify(applied.keys) : null, applied ? applied.changed + applied.removed : null,
-      sessionId, sheet.key));
-  if (changes) stmts.push(db.prepare("UPDATE exam_sessions SET marks_dirty = 1 WHERE id = ?").bind(sessionId));
+      maxChanged ? 1 : 0, ownMax, sessionId, sheet.key));
+  if (changes || maxChanged) stmts.push(db.prepare("UPDATE exam_sessions SET marks_dirty = 1 WHERE id = ?").bind(sessionId));
   const event = eventStatement(db, sessionId, sheet, runTag, status, applied, result.error);
   if (event) stmts.push(event);
   await batchInsert(db, stmts, 1000);
-  return { status, changes, corrections: applied ? applied.changed + applied.removed : 0, fetched: !!applied };
+  return { status, changes, corrections: applied ? applied.changed + applied.removed : 0, fetched: !!applied,
+    ...(applied && sheet.own_max ? { ownMax, maxChanged } : {}) };
 }
 
 // Check the next batch of sheets not checked since `before` (a run's start, or "a day ago" for the daily job),

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api.js";
 import { computeState } from "../lib/compute.js";
+import { WITHHOLDABLE } from "../../../engine/src/index.js";
 import { clearCopies, offlineState } from "../lib/offline.js";
 import { Icon } from "./icons.jsx";
 
@@ -219,6 +220,8 @@ export function StripLegend() {
 }
 
 // Exceptions that cannot be accepted: the cause has to be fixed.
+// Issues whose student can be withheld until their marks arrive (engine: WITHHOLDABLE).
+export const canWithhold = e => !!e.regdNo && e.severity !== "info" && WITHHOLDABLE.has(e.code);
 export const NOT_ACCEPTABLE = new Set(["SUPP_NO_BASE_RESULT"]);
 
 export const Sev = ({ severity }) => <span className={`sev ${severity}`}>{{ block: "Blocking", warn: "Check", info: "Note" }[severity]}</span>;

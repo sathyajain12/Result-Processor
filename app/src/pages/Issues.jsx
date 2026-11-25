@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { enc } from "../api.js";
-import { useSession, useCan, useLoad, NOT_ACCEPTABLE, Loading, Sev, EmptyState, fmtWhen } from "../components/ui.jsx";
+import { useSession, useCan, useLoad, NOT_ACCEPTABLE, canWithhold, Loading, Sev, EmptyState, fmtWhen } from "../components/ui.jsx";
 import DetentionReason from "../components/DetentionReason.jsx";
 import { Icon } from "../components/icons.jsx";
 import OverrideDialog from "../components/OverrideDialog.jsx";
@@ -81,12 +81,16 @@ export default function Issues() {
                     first seen {fmtWhen(e.firstSeen)}
                   </div>
                 </div>
+                {can.operate && canWithhold(e) && e.accepted && (
+                  <div className="row"><button className="btn quiet" onClick={() => setOverride({ type: "withhold", code: e.code, batchKey: e.batchKey, regdNo: e.regdNo, paperCode: e.paperCode })}>Withhold</button></div>
+                )}
                 {!e.accepted && can.operate && e.severity !== "info" && (
                   <div className="row">
                     {can.admin && (ACTIONS[e.code] || []).map(([type, label]) => (
                       <button key={type} className="btn quiet" onClick={() => setOverride({ type, regdNo: e.regdNo, paperCode: e.paperCode, field: "cieMax", value: "" })}>{label}</button>
                     ))}
                     {!NOT_ACCEPTABLE.has(e.code) && <button className="btn quiet" onClick={() => setOverride({ type: "accept", code: e.code, batchKey: e.batchKey, regdNo: e.regdNo, paperCode: e.paperCode })}>Accept</button>}
+                    {canWithhold(e) && <button className="btn quiet" onClick={() => setOverride({ type: "withhold", code: e.code, batchKey: e.batchKey, regdNo: e.regdNo, paperCode: e.paperCode })}>Withhold</button>}
                   </div>
                 )}
               </div>

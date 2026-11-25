@@ -6,7 +6,7 @@ import { STUDENT_FIELDS } from "../../../../_lib/edits.js";
 export async function onRequestDelete({ env, params, data }) {
   const o = await first(env.DB, "SELECT * FROM overrides WHERE session_id = ? AND id = ?", params.sid, Number(params.oid));
   if (!o) throw new HttpError(404, "Override not found");
-  requireRole(data.user, o.type === "accept" ? "operator" : "admin");
+  requireRole(data.user, o.type === "accept" || o.type === "withhold" ? "operator" : "admin");
   await run(env.DB, "UPDATE overrides SET revoked_by = ?, revoked_at = datetime('now') WHERE id = ?", data.user.email, o.id);
   if (o.type === "student-field" && STUDENT_FIELDS[o.field]) {
     const v = o.field === "semCredits" ? (o.sheet_value === null ? null : Number(o.sheet_value)) : o.sheet_value;

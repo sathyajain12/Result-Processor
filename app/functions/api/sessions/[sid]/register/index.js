@@ -40,14 +40,14 @@ export async function onRequestGet({ env, params, request }) {
   let source = "student_results r";
   const sourceBinds = [];
   if (terms.length) {
-    const parts = [];
-    for (const t of terms) {
-      parts.push("SELECT regd_no FROM student_results WHERE run_id = ? AND regd_no >= ? AND regd_no < ?");
-      sourceBinds.push(run.id, t, `${t}￿`);
-      if (!/^\d+$/.test(t)) {
-        parts.push("SELECT regd_no FROM students WHERE session_id = ? AND name LIKE ?");
-        sourceBinds.push(sid, `%${t}%`);
-      }
+    // The terms go in as one list (DISTINCT: two can match the same student): D1 allows only five SELECTs in a UNION, and a search can have twenty terms.
+    const parts = [`SELECT DISTINCT x.regd_no FROM json_each(?) t CROSS JOIN student_results x
+      ON x.run_id = ? AND x.regd_no >= t.value AND x.regd_no < t.value || '￿'`];
+    sourceBinds.push(JSON.stringify(terms), run.id);
+    const names = terms.filter(t => !/^\d+$/.test(t));
+    if (names.length) {
+      parts.push(`SELECT regd_no FROM students WHERE session_id = ? AND (${names.map(() => "name LIKE ?").join(" OR ")})`);
+      sourceBinds.push(sid, ...names.map(t => `%${t}%`));
     }
     source = `(${parts.join(" UNION ")}) m CROSS JOIN student_results r ON r.regd_no = m.regd_no`;
   }

@@ -9,7 +9,7 @@ import { Icon } from "../components/icons.jsx";
 // The Apps Script completeness report, in the same sections: hard blocks in red, warnings in amber.
 // One section is shown at a time, picked from the list at the side, and long lists are grouped by batch, then paper.
 const OVERRIDE_LABEL = {
-  "exclude-student": "Student left out", "exclude-paper": "Paper left out for everyone", "skip-validation": "Validation skipped",
+  withhold: "Withheld until marks arrive", "exclude-student": "Student left out", "exclude-paper": "Paper left out for everyone", "skip-validation": "Validation skipped",
   "student-batch": "Batch chosen", "course-field": "Course value changed"
 };
 const CODE_LABEL = {

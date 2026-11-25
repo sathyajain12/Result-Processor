@@ -259,6 +259,11 @@ label { display: grid; gap: 4px; font-size: 0.82rem; color: var(--ink-soft); fon
 .modal .body { padding: 10px 22px; display: grid; gap: 12px; }
 .modal footer { padding: 14px 22px 20px; display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Override dialog: how the save went. */
+.override-result { display: grid; gap: 8px; }
+.override-result p { margin: 0; }
+.override-saved { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border: 1px solid var(--green-line); border-radius: var(--radius-m); background: var(--green-wash); color: var(--green); font-size: 1.05rem; }
+
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--side-bg); color: #fff; padding: 12px 16px; border-radius: var(--radius-m); box-shadow: var(--shadow-2); z-index: 30; max-width: 440px;
   display: flex; gap: 10px; align-items: flex-start; animation: rise-in 0.2s ease-out; }
 .toast .icon { margin-top: 2px; color: #8fe0b4; }
@@ -672,6 +677,8 @@ details summary { cursor: pointer; }
 .print-root .reg-table td.reg-title { min-width: 0; }
 .print-root .reg-table td.reg-code { min-width: 0; width: 22mm; }
 .print-root .reg-table td.reg-remarks { min-width: 0; }
+/* A long remark (a grace) wraps in a narrow column, so it does not take the titles' width and push the page over. */
+.print-root .reg-papers td.reg-remarks { width: 23mm; font-size: 7pt; line-height: 1.15; }
 /* Headings never split inside a word: Course Title, whose text can wrap, gives up the width instead. */
 .print-root .reg-papers th { white-space: normal; overflow-wrap: normal; padding-left: 0.6mm; padding-right: 0.6mm; }
 .print-root .reg-papers tr { break-inside: avoid; }
@@ -839,6 +846,11 @@ details summary { cursor: pointer; }
 .grace-kind { font-size: 0.8rem; font-weight: 600; color: var(--changed); white-space: nowrap; }
 .grace-up { color: var(--changed); font-weight: 600; }
 .grace-paper { min-width: 160px; }
+/* Batches board: how many programmes are ready to publish, as tiles that filter the table. */
+.strip-title { font-size: 0.95rem; margin: 0 0 8px; }
+.stat-strip.programme-strip > button { flex-direction: column; }
+.programme-strip small { font-size: 0.78rem; color: var(--ink-soft); line-height: 1.35; }
+.programme-strip > button.ready b { color: var(--green); }
 /* Batches board: a programme taught on more than one campus, campus by campus. */
 .campus-list { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 0.78rem; color: var(--ink-soft); }
 .campus-list .campus { white-space: nowrap; }

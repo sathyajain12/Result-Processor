@@ -27,3 +27,34 @@ export function sldOverrides(sheets) {
   }
   return out;
 }
+
+// A sheet set to be graded out of a maximum of its own (marksheets.own_max, 60 say): one campus wrote the paper out of 60
+// where the course is out of 100. `fetchedMax` is that maximum once the stored marks were fetched and found to be out of it
+// (agreedMax), so marks fetched before, out of the course's maximum, are not regraded by mistake. Like an SLD sheet's, an edit on the student page wins.
+//   sheets: [{ courseCode, component, ownMax, fetchedMax, keys: ["<regd>|<paper code>", ...] }]
+export function ownMaxOverrides(sheets) {
+  const out = [];
+  for (const s of sheets) {
+    const max = Number(s.fetchedMax);
+    const field = s.component === "CIE" ? "cieMax" : s.component === "ESE" ? "eseMax" : null;
+    if (!s.ownMax || !field || !Number.isFinite(max) || max <= 0 || isSldCode(s.courseCode)) continue;
+    for (const key of s.keys || []) {
+      const [regdNo, raw] = String(key).split("|");
+      const paperCode = normalizePaperCode(raw);
+      if (regdNo && paperCode) out.push({ type: "course-field", regdNo, paperCode, field, value: max, reason: `Marks Statement out of ${max}` });
+    }
+  }
+  return out;
+}
+
+// The maximum, if the sheet's marks really are out of it: no mark above it, and each percent the sheet shows is the mark's
+// percent of it (the sheets round to a whole number). Else null: a sheet with 44 shown as 44% is not out of 60.
+//   rows: [{ raw, percent }] as read from the Marks Statement
+export function agreedMax(maxMarks, rows) {
+  const max = Number(maxMarks);
+  if (!Number.isFinite(max) || max <= 0) return null;
+  const number = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const marked = rows.filter(r => number(r.raw));
+  const fits = r => Number(r.raw) <= max && (!number(r.percent) || Math.abs(Number(r.percent) - (Number(r.raw) / max) * 100) <= 1);
+  return marked.length && marked.every(fits) ? max : null;
+}

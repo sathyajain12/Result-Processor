@@ -54,9 +54,9 @@ export async function onRequestGet({ env, params }) {
     papers,
     timeline,
     markChanges: changes.map(c => ({ paperCode: c.paper_code, component: c.component, from: c.old_raw, to: c.new_raw, at: c.changed_at })),
-    exceptions: exceptions.map(e => ({ key: e.key, code: e.code, severity: e.severity, paperCode: e.paper_code, message: e.message, accepted: !!e.accepted })),
+    exceptions: exceptions.map(e => ({ key: e.key, code: e.code, severity: e.severity, batchKey: e.batch_key, paperCode: e.paper_code, message: e.message, accepted: !!e.accepted, withheld: !!parseJson(e.details, {}).withheld })),
     detentionReason: detention ? { reason: detention.reason, by: detention.updated_by, at: detention.updated_at } : null,
-    overrides: overrides.map(o => ({ id: o.id, type: o.type, paperCode: o.paper_code, field: o.field, value: o.value, sheetValue: o.sheet_value, reason: o.reason, by: o.created_by, at: o.created_at, revokedAt: o.revoked_at })),
+    overrides: overrides.map(o => ({ id: o.id, type: o.type, code: o.code, paperCode: o.paper_code, field: o.field, value: o.value, sheetValue: o.sheet_value, reason: o.reason, by: o.created_by, at: o.created_at, revokedAt: o.revoked_at })),
     // Active edits made on this page, keyed for the UI: "mark|PAPER|CIE", "course|PAPER|credits", "student|semCredits".
     edits: Object.fromEntries(overrides.filter(o => !o.revoked_at && o.regd_no === regd && ["mark", "course-field", "student-field"].includes(o.type)).map(o => [
       o.type === "mark" ? `mark|${o.paper_code}|${o.field}` : o.type === "course-field" ? `course|${o.paper_code}|${o.field}` : `student|${o.field}`,

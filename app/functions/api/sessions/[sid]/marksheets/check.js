@@ -24,8 +24,9 @@ export async function onRequestPost({ env, request, params, data }) {
     r.retryLater ? 0 : 1, r.fetched ? 1 : 0, r.changes || 0, error ? 1 : 0, runId);
   if (r.retryLater) throw new HttpError(429, "Google's read limit was reached. Try again in a minute.");
   await audit(db, data.user.email, params.sid, "fetch-marksheet", sheet.key,
-    { course: sheet.course_code, component: sheet.component, campus: sheet.campus, status: r.status, fetched: r.fetched, changes: r.changes, corrections: r.corrections });
+    { course: sheet.course_code, component: sheet.component, campus: sheet.campus, status: r.status, fetched: r.fetched, changes: r.changes, corrections: r.corrections, ownMax: r.ownMax });
   const after = await first(db, "SELECT marks_count, students, last_error FROM marksheets WHERE session_id = ? AND key = ?", params.sid, sheet.key);
   return json({ courseCode: sheet.course_code, component: sheet.component, campus: sheet.campus, status: r.status, fetched: r.fetched, changes: r.changes,
-    corrections: r.corrections, marks: after?.marks_count ?? null, students: after?.students ?? null, error: r.error || after?.last_error || null });
+    corrections: r.corrections, marks: after?.marks_count ?? null, students: after?.students ?? null, error: r.error || after?.last_error || null,
+    ownMax: r.ownMax, maxChanged: !!r.maxChanged });
 }

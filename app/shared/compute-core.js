@@ -4,7 +4,7 @@
 // runs in the browser and the server only hands out the rows and saves the results, in small pieces.
 import {
   processSession, mergeSupplementary, compactPaper, buildReference, computeCgpa, supplementaryGrace, isPostgraduate, POLICY, ENGINE_VERSION, STUDENT_STATE,
-  sldOverrides
+  sldOverrides, ownMaxOverrides
 } from "../../engine/src/index.js";
 import { effectiveThresholds } from "../functions/_lib/thresholds.js";
 
@@ -35,8 +35,8 @@ export const QUERIES = {
   students: "SELECT regd_no, name, campus, programme, semester, batch, sem_credits, electives FROM students WHERE session_id = ? ORDER BY regd_no",
   marks: "SELECT regd_no, paper_code, component, raw FROM marks WHERE session_id = ? ORDER BY regd_no, paper_code, component",
   markEdits: "SELECT regd_no, paper_code, field, value FROM overrides WHERE session_id = ? AND type = 'mark' AND revoked_at IS NULL ORDER BY id",
-  sld: `SELECT course_code, component, max_marks, regd_nos FROM marksheets
-    WHERE session_id = ? AND regd_nos IS NOT NULL AND max_marks > 0 AND UPPER(course_code) LIKE '%SLD%' ORDER BY key`,
+  sld: `SELECT course_code, component, max_marks, regd_nos, own_max, fetched_max FROM marksheets
+    WHERE session_id = ? AND regd_nos IS NOT NULL AND max_marks > 0 AND (UPPER(course_code) LIKE '%SLD%' OR own_max > 0) ORDER BY key`,
   overrides: `SELECT id, type, code, batch_key, regd_no, paper_code, field, value, reason FROM overrides
     WHERE session_id = ? AND revoked_at IS NULL AND type NOT IN ('mark', 'student-field') ORDER BY id`,
   previous: "SELECT regd_no, semester_no, credit_np, credits, gpa FROM previous_semesters WHERE session_id = ? ORDER BY regd_no, semester_no"
@@ -87,9 +87,10 @@ export function buildInputs({ tables, courses, students, marks, markEdits, sld, 
     else list.push({ regdNo: e.regd_no, paperCode: e.paper_code, raw: toRaw(e.value) });
   }
 
-  // SLD Marks Statements set their own maximum for the students on them; any edit on the student page comes later and wins.
-  const sldSheets = sld.map(s => ({ courseCode: s.course_code, component: s.component, maxMarks: s.max_marks, keys: parseJson(s.regd_nos, []) }));
-  const overrideList = [...sldOverrides(sldSheets), ...overrides.map(o => ({
+  // SLD Marks Statements, and those set to be graded out of their own maximum, set it for the students on them; any edit on
+  // the student page comes later and wins.
+  const sldSheets = sld.map(s => ({ courseCode: s.course_code, component: s.component, maxMarks: s.max_marks, ownMax: !!s.own_max, fetchedMax: s.fetched_max, keys: parseJson(s.regd_nos, []) }));
+  const overrideList = [...sldOverrides(sldSheets), ...ownMaxOverrides(sldSheets), ...overrides.map(o => ({
     id: o.id, type: o.type, code: o.code, batchKey: o.batch_key, regdNo: o.regd_no, paperCode: o.paper_code, field: o.field,
     value: o.value !== null && o.value !== "" && !isNaN(Number(o.value)) ? Number(o.value) : o.value, reason: o.reason
   }))];

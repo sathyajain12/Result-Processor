@@ -33,7 +33,7 @@ export function processBatch({ reference, students, marks, semCredits = {}, poli
 
   return { results, unknownStudents };
 }
-export { processSession, finalizeSession, DEFAULT_THRESHOLDS, normalizeMark, normalizePaperCode, batchKey, isNptel, courseGroup, SEVERITY, EXCEPTION } from "./session.js";
+export { processSession, finalizeSession, DEFAULT_THRESHOLDS, normalizeMark, normalizePaperCode, batchKey, isNptel, courseGroup, SEVERITY, EXCEPTION, WITHHOLDABLE } from "./session.js";
 export { computeCgpa, semesterNumber, CGPA_STATUS } from "./cgpa.js";
 export { programmesMatch, programmeLevel, isCohortProgramme } from "./course.js";
 export const ENGINE_VERSION = "1.1.0";
@@ -42,6 +42,6 @@ export { compactPaper, expandPaper, COURSE_SNAPSHOT } from "./compact.js";
 export { mergeSupplementary } from "./supplementary.js";
 export { applyGrace, gracePoolOf, supplementaryGrace, isPostgraduate, passMarks } from "./grace.js";
 export { registerEntry, searchTerms } from "./register.js";
-export { sldOverrides, isSldCode } from "./sld.js";
+export { sldOverrides, isSldCode, ownMaxOverrides, agreedMax } from "./sld.js";
 export { nonCreditCourses } from "./session.js";
 export { seriatimOrder } from "./course.js";

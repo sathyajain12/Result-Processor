@@ -100,7 +100,7 @@ test("a graced paper shows the graced ESE marks and says so", () => {
   const courses = COURSES.map(c => (c.code === "MTCS-301(noc26_cs144)" ? { ...c, eseMax: 100, cieMax: 100, cieWeight: 0.5, eseWeight: 0.5 } : c));
   const e = entry([["MAWR-300", 41, null], ["MTCS-302", 49, null], ["MTCS-301(noc26_cs144)", 60, 49]], courses);
   const g = e.rows[0];
-  assert.deepEqual([g.eseMarks, g.esePct, g.earnedCred, g.remarks, g.graced], [50, 50, 4, "Graced +1 (ESE)", true]);
+  assert.deepEqual([g.eseMarks, g.esePct, g.earnedCred, g.remarks, g.graced], [50, 50, 4, "Graced 1 point (ESE raised from 49 to 50)", true]);
 });
 
 test("a graced student's register lists the grace: the paper, what was raised and the pool", () => {
@@ -112,6 +112,33 @@ test("a graced student's register lists the grace: the paper, what was raised an
       eseFrom: 49, eseTo: 50, esePctFrom: 49, esePctTo: 50, combPctFrom: 54.5, combPctTo: 55, combNp: 6 }],
     notGraced: []
   });
+});
+
+test("the grace remark is in percentage points, and the Gracing table keeps the marks", () => {
+  const remark = (p, weights = { cieWeight: 0.5, eseWeight: 0.5 }) => {
+    const paper = { paperCode: "P", courseCode: "P", title: "T", credits: 4, status: "Pass", combNP: 5, ...p, course: { calcType: 2, cieMax: 60, eseMax: 60, ...weights } };
+    const e = registerEntry({ student: { regdNo: "S1" }, result: {}, papers: [paper], courses: new Map(), grace: null });
+    return [e.rows[0].remarks, e.rows[0].eseMarks, e.gracing.papers[0].marks];
+  };
+  // 22/60: 3 points on the register's rounded 37%, 2 marks of the pool.
+  assert.deepEqual(remark({ cie: 31, ese: 22, ciePct: 52, eseComptPct: 40, combPct: 46, grace: { kind: "ESE", marks: 2, exactMarks: 2, gracedMarks: 24, fromPct: 36.67, toPct: 40, eseFromPct: 36.67, eseToPct: 40 } }),
+    ["Graced 3 points (ESE raised from 37 to 40)", 24, 2]);
+  // Whole marks take the ESE past its pass mark: 38/75 is 50.67%, shown as 51.
+  assert.equal(remark({ cie: 25, ese: 35, ciePct: 100, eseComptPct: 51, combPct: 63, grace: { kind: "ESE", marks: 3, exactMarks: 2.5, gracedMarks: 38, fromPct: 46.67, toPct: 50, eseFromPct: 46.67, eseToPct: 50.67 } })[0],
+    "Graced 3 points (ESE raised from 47 to 51, pass mark 50)");
+  // COMB grace: the COMB the register would have shown (CIE 33, ESE 40: 36.5, so 37).
+  assert.equal(remark({ cie: 20, ese: 24, ciePct: 33, eseComptPct: 47, combPct: 40, grace: { kind: "COMB", marks: 2, exactMarks: 2, gracedMarks: 28, fromPct: 36.67, toPct: 40, eseFromPct: 40, eseToPct: 46.67 } })[0],
+    "Graced 3 points (COMB raised from 37 to 40)");
+  // 36.21 rounds to 36, which is not above 36, so the exact figure is given.
+  assert.equal(remark({ cie: 22, ese: 41, ciePct: 31, eseComptPct: 48, combPct: 40, grace: { kind: "COMB", marks: 4, exactMarks: 3.79, gracedMarks: 48, fromPct: 36.21, toPct: 40, eseFromPct: 41, eseToPct: 48 } })[0],
+    "Graced 3.79 points (COMB raised from 36.21 to 40)");
+});
+
+test("the Gracing table gives the ESE maximum the paper was graded out of", () => {
+  const paper = { paperCode: "P", courseCode: "P", credits: 3, status: "Pass", combNP: 6, cie: 53, ese: 23, ciePct: 76, eseComptPct: 40, combPct: 58, overrides: { eseMax: 60 },
+    course: { calcType: 2, cieMax: 70, eseMax: 100, cieWeight: 0.5, eseWeight: 0.5 }, grace: { kind: "ESE", marks: 1, exactMarks: 1, gracedMarks: 24, fromPct: 38.33, toPct: 40, eseFromPct: 38.33, eseToPct: 40 } };
+  const e = registerEntry({ student: { regdNo: "S1" }, result: {}, papers: [paper], courses: new Map() });
+  assert.equal(e.gracing.papers[0].eseMax, 60);
 });
 
 test("a student with no grace has no gracing section", () => {

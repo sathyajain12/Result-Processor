@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, enc } from "../api.js";
-import { useSession, useCan, useLoad, NOT_ACCEPTABLE, Loading, Stage, Status, Sev, StateStrip, Modal, useAction, fmtGpa, fmtWhen, batchLabel } from "../components/ui.jsx";
+import { useSession, useCan, useLoad, NOT_ACCEPTABLE, canWithhold, Loading, Stage, Status, Sev, StateStrip, Modal, useAction, fmtGpa, fmtWhen, batchLabel } from "../components/ui.jsx";
 import OverrideDialog from "../components/OverrideDialog.jsx";
 import { Icon } from "../components/icons.jsx";
 import { aggregatePapers } from "../../shared/analytics-core.js";
@@ -190,8 +190,11 @@ function BatchBody({ b, sid, me, reload }) {
                       first seen {fmtWhen(e.firstSeen)}{e.accepted ? ", accepted" : ""}
                     </div>
                   </div>
-                  {!e.accepted && can.operate && e.severity !== "info" && !NOT_ACCEPTABLE.has(e.code) && (
-                    <button className="btn quiet" onClick={() => setOverride({ type: "accept", code: e.code, batchKey: b.key, regdNo: e.regdNo, paperCode: e.paperCode })}>Accept</button>
+                  {can.operate && e.severity !== "info" && (
+                    <div className="row">
+                      {!e.accepted && !NOT_ACCEPTABLE.has(e.code) && <button className="btn quiet" onClick={() => setOverride({ type: "accept", code: e.code, batchKey: b.key, regdNo: e.regdNo, paperCode: e.paperCode })}>Accept</button>}
+                      {canWithhold(e) && <button className="btn quiet" onClick={() => setOverride({ type: "withhold", code: e.code, batchKey: b.key, regdNo: e.regdNo, paperCode: e.paperCode })}>Withhold</button>}
+                    </div>
                   )}
                 </div>
               ))}

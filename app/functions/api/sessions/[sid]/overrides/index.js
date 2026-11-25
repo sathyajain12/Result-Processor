@@ -2,9 +2,11 @@ import { json, readJson, requireFields, HttpError } from "../../../../_lib/http.
 import { all, first, run, audit } from "../../../../_lib/db.js";
 import { STUDENT_FIELDS, MARK_FIELDS, cleanStudentValue, cleanMark, asText } from "../../../../_lib/edits.js";
 import { requireRole } from "../../../../_lib/auth.js";
+import { WITHHOLDABLE } from "../../../../../../engine/src/index.js";
 
 const RULES = {
   "accept": { role: "operator", fields: ["code"] },
+  "withhold": { role: "operator", fields: ["code", "regdNo"] },
   "skip-validation": { role: "admin", fields: ["paperCode"] },
   "exclude-paper": { role: "admin", fields: ["paperCode"] },
   "exclude-student": { role: "admin", fields: ["regdNo"] },
@@ -15,6 +17,8 @@ const RULES = {
 };
 // Edits replace the earlier edit of the same field rather than stacking on it.
 const SINGLE = new Set(["course-field", "mark", "student-field"]);
+// Only these say which field they change, and only these and a batch choice carry a value.
+const WITH_FIELD = new Set(["course-field", "mark", "student-field"]);
 const COURSE_FIELDS = ["cieMax", "eseMax", "credits", "calcType", "passCategory", "cieWeight", "eseWeight"];
 
 export async function onRequestGet({ env, params }) {
@@ -39,7 +43,19 @@ export async function onRequestPost({ env, request, params, data }) {
   if (body.type === "student-field" && !STUDENT_FIELDS[body.field]) throw new HttpError(400, `Field must be one of ${Object.keys(STUDENT_FIELDS).join(", ")}`);
 
   const db = env.DB;
-  let value = body.value === undefined ? null : String(body.value).trim();
+  const field = WITH_FIELD.has(body.type) ? body.field : null;
+  let value = body.value === undefined || !(WITH_FIELD.has(body.type) || body.type === "student-batch") ? null : String(body.value).trim();
+  // An accept or a withhold is for one issue. Recorded against an issue that is not there, it would quietly do nothing.
+  if (body.type === "accept" || body.type === "withhold") {
+    if (body.type === "withhold" && !WITHHOLDABLE.has(body.code)) throw new HttpError(400, "Only a student whose marks are not all in can be withheld until they arrive");
+    const anyBatch = body.type === "withhold";   // a student's issue is found by the student, whatever their batch
+    const issue = await first(db, `SELECT accepted FROM exceptions WHERE session_id = ? AND code = ? AND regd_no IS ? AND paper_code IS ?${anyBatch ? "" : " AND batch_key IS ?"} LIMIT 1`,
+      params.sid, body.code, body.regdNo || null, body.paperCode || null, ...(anyBatch ? [] : [body.batchKey || null]));
+    if (!issue) throw new HttpError(409, "This issue is no longer there. Refresh the page to see where the result stands");
+    if (body.type === "accept" && issue.accepted) throw new HttpError(409, "This issue is already accepted. Refresh the page to see it");
+    if (body.type === "withhold" && await first(db, `SELECT id FROM overrides WHERE session_id = ? AND revoked_at IS NULL AND type = 'withhold' AND code = ? AND regd_no = ? AND paper_code IS ?`,
+      params.sid, body.code, body.regdNo, body.paperCode || null)) throw new HttpError(409, "This student is already withheld for this");
+  }
   let sheetValue = null;
   let previous = null;
   if (SINGLE.has(body.type)) {
@@ -67,9 +83,9 @@ export async function onRequestPost({ env, request, params, data }) {
 
   const res = await run(db,
     "INSERT INTO overrides (session_id, type, code, batch_key, regd_no, paper_code, field, value, sheet_value, reason, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-    params.sid, body.type, body.code ?? null, body.batchKey ?? null, body.regdNo ?? null, body.paperCode ?? null, body.field ?? null,
+    params.sid, body.type, body.code ?? null, body.batchKey ?? null, body.regdNo ?? null, body.paperCode ?? null, field ?? null,
     value, sheetValue, body.reason.trim(), data.user.email);
-  await run(env.DB, "UPDATE exceptions SET accepted = 1 WHERE session_id = ? AND code = ? AND IFNULL(batch_key,'') = ? AND IFNULL(regd_no,'') = ? AND IFNULL(paper_code,'') = ?",
+  if (body.type === "accept") await run(env.DB, "UPDATE exceptions SET accepted = 1 WHERE session_id = ? AND code = ? AND IFNULL(batch_key,'') = ? AND IFNULL(regd_no,'') = ? AND IFNULL(paper_code,'') = ?",
     params.sid, body.code ?? "", body.batchKey ?? "", body.regdNo ?? "", body.paperCode ?? "");
   await audit(db, data.user.email, params.sid, "override", body.type, { ...body, value, sheetValue, replaced: previous?.id ?? null });
   return json({ id: res.meta.last_row_id, recomputeNeeded: true }, 201);

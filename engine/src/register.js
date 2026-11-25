@@ -46,6 +46,21 @@ function combBefore(p, weightage) {
   return w ? roundSheets((p.ciePct ?? 0) * w.cie + (g.eseFromPct ?? 0) * w.ese) : null;
 }
 
+// The remark of a graced paper, in percentage points as the office's other register words it: "Graced 3 points (ESE raised
+// from 37 to 40)". The percentages are the rounded ones the register shows. Where the rounded one is outside the grace range
+// (above the pass mark less 4, and below it), the exact figure grace was decided on is given: COMB 36.21 shows 36.21, not 36.
+// The pool still counts marks: the Gracing table has both. Where whole marks take it past the pass mark, both are named.
+function graceRemark(p, weightage) {
+  const g = p.grace, comb = g.kind === "COMB", pass = g.toPct;
+  const w = weightsOf(p, weightage);
+  const sheet = !comb ? (isNum(g.eseFromPct) ? roundSheets(g.eseFromPct) : null)
+    : isNum(p.ciePct) && isNum(g.eseFromPct) && w ? roundSheets(p.ciePct * w.cie + roundSheets(g.eseFromPct) * w.ese) : null;
+  const from = isNum(sheet) && sheet < pass && sheet > pass - 4 ? sheet : g.fromPct;
+  const after = (comb ? p.combPct : p.eseComptPct) ?? pass;
+  const points = marksOf(pass - from);
+  return `Graced ${points} point${points === 1 ? "" : "s"} (${g.kind} raised from ${from} to ${after}${after === pass ? "" : `, pass mark ${pass}`})`;
+}
+
 function paperRow(p, courses, weightage, refused) {
   const meta = courses.get(p.courseCode) || courses.get(p.paperCode) || {};
   const passed = p.status === STATUS.PASS;
@@ -62,7 +77,7 @@ function paperRow(p, courses, weightage, refused) {
   for (const [k, comp] of [["sldCieMax", "CIE"], ["sldEseMax", "ESE"]]) {
     if (p.overrides?.[k]) remarks.push(`SLD (${comp} out of ${p.overrides[k]})`);
   }
-  if (p.grace) remarks.push(`Graced +${p.grace.marks} (${p.grace.kind})`);
+  if (p.grace) remarks.push(graceRemark(p, weightage));
   else if (refused.has(p.paperCode)) remarks.push("Not graced: pool short");
   if (absent) remarks.push("Absent");
   else if (p.status === STATUS.FAIL) remarks.push("Failed");
@@ -96,7 +111,7 @@ function gracingOf(papers, grace, refused, order, weightage) {
       // The grace in points: how far the ESE (ESE grace) or COMB (COMB grace) was short of its pass mark. It costs that
       // share of the ESE maximum in marks: 3 points on an ESE out of 75 cost 2.25 marks.
       courseCode: p.paperCode, title: p.title ?? null, kind: g.kind, marks: g.marks, exactMarks: g.exactMarks ?? g.marks, points: marksOf(g.toPct - g.fromPct), passPct: g.toPct, shortPct: g.fromPct,
-      eseMax: p.course?.eseMax ?? null, eseFrom: asNum(p.ese), eseTo: g.gracedMarks,
+      eseMax: p.overrides?.eseMax ?? p.course?.eseMax ?? null, eseFrom: asNum(p.ese), eseTo: g.gracedMarks,
       esePctFrom: g.eseFromPct, esePctTo: g.eseToPct,
       combPctFrom: combBefore(p, weightage), combPctTo: g.kind === "COMB" ? g.toPct : p.combPct ?? null,
       combNp: p.combNP ?? null

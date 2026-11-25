@@ -39,6 +39,9 @@ export const EXCEPTION = Object.freeze({
   GRACE_NO_COURSE_TYPE: "GRACE_NO_COURSE_TYPE"
 });
 
+// Issues that mean a student's marks are not all in: the student can be withheld until they are (override type "withhold").
+export const WITHHOLDABLE = new Set([EXCEPTION.MARK_MISSING, EXCEPTION.NO_MARKS, EXCEPTION.CREDIT_MISMATCH]);
+
 export const DEFAULT_THRESHOLDS = Object.freeze({ lowMarkRatio: 0.2 });
 
 const SPECIAL = new Set(["DSE", "ELECTIVE", "IDM", "SEC", "AEC", "MDC", "VBC", "VOC", "SSC"]);
@@ -406,6 +409,30 @@ export function processSession({
   return finalizeSession(results, exceptions, overrides);
 }
 
+// Students the office withholds until their marks arrive. Each withhold belongs to one issue (a paper's missing marks, say)
+// and holds only while that issue is there: once the marks arrive the issue is gone and the result is worked out as usual.
+// Meanwhile the student is Withheld rather than Held, and the issue is a note, so the rest of the batch is not kept waiting.
+function withhold(results, exceptions, overrides) {
+  const key = x => `${x.code}|${x.regdNo}|${x.paperCode ?? ""}`;
+  const by = new Map(overrides.filter(o => o.type === "withhold" && o.regdNo && WITHHOLDABLE.has(o.code)).map(o => [key(o), o]));
+  if (!by.size) return;
+  const reasons = new Map();
+  for (const e of exceptions) {
+    const o = e.regdNo ? by.get(key(e)) : null;
+    if (!o) continue;
+    const until = e.code === EXCEPTION.CREDIT_MISMATCH ? "the credits match" : e.paperCode ? `the marks for ${e.paperCode} are received` : "the marks are received";
+    e.severity = SEVERITY.INFO;
+    e.details = { ...e.details, withheld: true };
+    e.message = `${e.message}. Withheld: ${o.reason}`;
+    reasons.set(e.regdNo, [...(reasons.get(e.regdNo) || []), `Withheld until ${until}: ${o.reason}`]);
+  }
+  for (const r of results) {
+    if (!reasons.has(r.regdNo)) continue;
+    Object.assign(r, { state: STUDENT_STATE.WITHHELD, reasons: [...reasons.get(r.regdNo), ...r.reasons],
+      calculatedGPA: null, sumCreditNP: null, publishedGPA: null, letterGrade: "", qualifier: "", isAbsent: 0 });
+  }
+}
+
 // Marks accepted exceptions, works out which results are releasable and builds the per-batch stats.
 // Shared by processSession and mergeSupplementary, which rebuilds results after merging.
 export function finalizeSession(results, exceptions, overrides = []) {
@@ -413,6 +440,8 @@ export function finalizeSession(results, exceptions, overrides = []) {
   for (const e of exceptions) {
     e.accepted = accepted.has(`${e.code}|${e.batchKey ?? ""}|${e.regdNo ?? ""}|${e.paperCode ?? ""}`);
   }
+
+  withhold(results, exceptions, overrides);
 
   // A batch-level block holds the whole batch, except Rule 1B's "course not received" (no marks anywhere in the batch for a
   // CMF course): that holds only the students not confirmed complete. A student whose credits add up to the SMF Sem-Credits
