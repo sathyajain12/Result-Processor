@@ -10,15 +10,18 @@ import { Icon } from "../components/icons.jsx";
 const named = (fields, rows) => rows.map(v => Object.fromEntries(fields.map((f, i) => [f, v[i]])));
 const mark = (raw, max) => (raw === null || raw === undefined || raw === "" ? "—" : max ? `${raw} / ${max}` : String(raw));
 const change = g => (g.kind === "COMB" ? `COMB ${g.fromPct}% → ${g.toPct}% (ESE ${g.eseFromPct}% → ${g.eseToPct}%)` : `ESE ${g.fromPct}% → ${g.toPct}%`);
+// Grace in points leaves the marks as they are; results from before 25 Nov 2026 gave it in marks.
+const isPoints = r => r.unit === "points";
+const graceBy = r => `+${r.marks}${isPoints(r) ? ` point${r.marks === 1 ? "" : "s"}` : ""}`;
 const EMPTY = { programme: "", campus: "", semester: "", kind: "", status: "", q: "" };
 const KINDS = [["", "ESE and COMB grace"], ["ESE", "ESE grace"], ["COMB", "COMB grace"]];
 
 function download(rows, sessionName) {
   const head = ["S.No.", "Programme", "Campus", "Semester", "Batch", "Regd No", "Name", "Paper Code", "Paper Title", "Credits", "CIE", "CIE Max",
-    "ESE", "ESE Max", "ESE after grace", "Grace", "Grace marks", "Change", "COMB % after grace", "Grace pool", "Pool used", "Pool left", "Status"];
+    "ESE", "ESE Max", "ESE % after grace", "Grace", "Grace used", "Grace unit", "Change", "COMB % after grace", "Grace pool", "Pool used", "Pool left", "Status"];
   const esc = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lines = rows.map((r, i) => [i + 1, r.programme, r.campus, r.semester, r.batchKey.split("|")[2], r.regdNo, r.name, r.paperCode, r.title, r.credits,
-    r.cie, r.cieMax, r.ese, r.eseMax, r.gracedMarks, `${r.kind} grace`, r.marks, change(r), r.combPct, r.pool, r.used, r.left, STATUS_LABEL[r.status] || r.status]);
+    r.cie, r.cieMax, r.ese, r.eseMax, r.eseToPct, `${r.kind} grace`, r.marks, isPoints(r) ? "points" : "marks", change(r), r.combPct, r.pool, r.used, r.left, STATUS_LABEL[r.status] || r.status]);
   const csv = "﻿" + [head, ...lines].map(l => l.map(esc).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -54,8 +57,8 @@ function BatchTable({ rows, sid }) {
                 <td className="grace-paper"><b className="nowrap">{p.paperCode}</b><div className="small muted">{p.title}</div></td>
                 <td className="num">{p.credits ?? ""}</td>
                 <td className="num nowrap">{mark(p.cie, p.cieMax)}</td>
-                <td className="num nowrap">{mark(p.ese, p.eseMax)}<div className="small grace-up">→ {p.gracedMarks}</div></td>
-                <td><span className="grace-kind">{p.kind} grace +{p.marks}</span><div className="small muted">{change(p)}</div></td>
+                <td className="num nowrap">{mark(p.ese, p.eseMax)}<div className="small grace-up">→ {isPoints(p) ? `${p.eseToPct}%` : p.gracedMarks}</div></td>
+                <td><span className="grace-kind">{p.kind} grace {graceBy(p)}</span><div className="small muted">{change(p)}</div></td>
                 <td className="num nowrap">{p.combPct ?? "—"}%</td>
                 {i === 0 && <>
                   <td rowSpan={span} className="num nowrap">{s.used ?? "—"} of {s.pool ?? "—"}<div className="small muted">{s.left ?? "—"} left</div></td>
@@ -132,7 +135,7 @@ function Report({ data, sid, sessionName }) {
       <div className="stat-strip">
         <div><b>{students.toLocaleString()}</b><span>students graced</span></div>
         <div><b>{rows.length.toLocaleString()}</b><span>papers graced</span></div>
-        <div><b>{marks.toLocaleString()}</b><span>grace marks given</span></div>
+        <div><b>{marks.toLocaleString()}</b><span>{rows.length && rows.every(isPoints) ? "grace points given" : "grace given"}</span></div>
         <div><b>{rows.filter(r => r.kind === "ESE").length} / {rows.filter(r => r.kind === "COMB").length}</b><span>ESE / COMB grace</span></div>
         <div className={refused.length ? "alert" : ""}><b>{refused.length}</b><span>needed grace, pool used up</span></div>
       </div>

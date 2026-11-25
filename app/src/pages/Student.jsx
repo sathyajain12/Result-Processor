@@ -42,9 +42,10 @@ function Working({ trace }) {
 }
 
 function graceLabel(g) {
+  const by = `${g.marks}${g.unit === "points" ? ` point${g.marks === 1 ? "" : "s"}` : ""}`;
   return g.kind === "COMB"
-    ? `Graced +${g.marks}, COMB ${g.fromPct}% to ${g.toPct}%, ESE ${g.eseFromPct}% to ${g.eseToPct}%`
-    : `Graced +${g.marks}, ESE ${g.fromPct}% to ${g.toPct}%`;
+    ? `Graced +${by}, COMB ${g.fromPct}% to ${g.toPct}%, ESE ${g.eseFromPct}% to ${g.eseToPct}%`
+    : `Graced +${by}, ESE ${g.fromPct}% to ${g.toPct}%`;
 }
 
 function graceSummary(g) {

@@ -1,5 +1,5 @@
 import { POLICY, STATUS, CALC_TYPE } from "./constants.js";
-import { isNum, isBlank } from "./math.js";
+import { isNum, isBlank, roundSheets } from "./math.js";
 import { buildCourseIndex, resolveCourse, programmesMatch, isCohortProgramme } from "./course.js";
 import { computePaper } from "./paper.js";
 import { computeStudent, STUDENT_STATE } from "./student.js";
@@ -365,14 +365,21 @@ export function processSession({
         skipValidation.has(paper.paperCode) ? { ...policy, invalidMark: "compute" } : policy, paper.overrides)
     });
     const paperScope = paper => ({ batchKey: key, regdNo, paperCode: paper.paperCode, courseCode: paper.courseCode });
-    const addTo = isPostgraduate(student.programme, reference.programmes?.[student.programme]?.passCategory) ? " Add the grace to E1, or to TEB if there was a third evaluation." : "";
+    // PG and professional: the ESE is the average of E1 and E2, so E1 takes twice what the average has to rise by, in marks.
+    const postgraduate = isPostgraduate(student.programme, reference.programmes?.[student.programme]?.passCategory);
+    const addTo = paper => {
+      if (!postgraduate) return "";
+      const rise = paper.grace.gracedMarks - paper.eseRaw;
+      const marks = x => { const n = roundSheets(x, 2); return `${n} mark${n === 1 ? "" : "s"}`; };
+      return ` Add ${marks(rise * 2)} to E1, twice the ${marks(rise)} the ESE average (E1 and E2) has to rise by. If there was a third evaluation, the grace goes on TEB instead, so that the final ESE rises by ${marks(rise)}.`;
+    };
     for (const { paper, left } of grace.graced) {
       const g = paper.grace;
       const how = g.kind === "COMB" ? `COMB ${g.fromPct}% to ${g.toPct}%, with ESE ${g.eseFromPct}% to ${g.eseToPct}%` : `ESE ${g.fromPct}% to ${g.toPct}%`;
-      raise(EXCEPTION.GRACE_APPLIED, SEVERITY.INFO, paperScope(paper), `Graced +${g.marks} on ${paper.paperCode}: ${how}. Pool ${available}, ${left} left.${addTo}`, { ...g, pool, available, left });
+      raise(EXCEPTION.GRACE_APPLIED, SEVERITY.INFO, paperScope(paper), `Graced +${g.marks} point${g.marks === 1 ? "" : "s"} on ${paper.paperCode}: ${how}. Pool ${available}, ${left} left.${addTo(paper)}`, { ...g, pool, available, left });
     }
     for (const { paper, needed, left } of grace.refused) {
-      raise(EXCEPTION.GRACE_NOT_AVAILABLE, SEVERITY.INFO, paperScope(paper), `${paper.paperCode} needs ${needed} grace mark${needed === 1 ? "" : "s"}, but ${left ? `only ${left} of the pool of ${available} is` : `none of the pool of ${pool} is`} left, so it fails`, { needed, left, pool, available });
+      raise(EXCEPTION.GRACE_NOT_AVAILABLE, SEVERITY.INFO, paperScope(paper), `${paper.paperCode} needs ${needed} grace point${needed === 1 ? "" : "s"}, but ${left ? `only ${left} of the pool of ${available} is` : `none of the pool of ${pool} is`} left, so it fails`, { needed, left, pool, available });
     }
     for (const paper of grace.noType) {
       raise(EXCEPTION.GRACE_NO_COURSE_TYPE, SEVERITY.WARN, paperScope(paper), `${paper.paperCode} is close enough to pass for gracing, but the CMF gives no Course Type, so it was not graced. Grace applies only to Theory papers`);

@@ -49,7 +49,8 @@ function combBefore(p, weightage) {
 // The remark of a graced paper, in percentage points as the office's other register words it: "Graced 3 points (ESE raised
 // from 37 to 40)". The percentages are the rounded ones the register shows. Where the rounded one is outside the grace range
 // (above the pass mark less 4, and below it), the exact figure grace was decided on is given: COMB 36.21 shows 36.21, not 36.
-// The pool still counts marks: the Gracing table has both. Where whole marks take it past the pass mark, both are named.
+// The pool is charged the same points. Results from before 25 Nov 2026 charged it marks, and whole marks could take the
+// percentage past the pass mark; both figures are then named.
 function graceRemark(p, weightage) {
   const g = p.grace, comb = g.kind === "COMB", pass = g.toPct;
   const w = weightsOf(p, weightage);
@@ -86,8 +87,8 @@ function paperRow(p, courses, weightage, refused) {
     type: text(meta.courseType), category: text(meta.category) === NONE ? null : text(meta.category), credits,
     weightage: weightageOf(p, weightage),
     cieMarks: hasNo("cieMax") ? null : mark(p.cie),
-    // A graced ESE shows the marks the ESE % and COMB % were worked out from.
-    eseMarks: p.grace ? p.grace.gracedMarks : hasNo("eseMax") ? null : mark(p.ese),
+    // Grace in points leaves the marks obtained as they are. Grace in marks (older results) shows the graced marks.
+    eseMarks: p.grace && p.grace.unit !== "points" ? p.grace.gracedMarks : hasNo("eseMax") ? null : mark(p.ese),
     ciePct: p.cie === "A" ? null : p.ciePct ?? null,
     esePct: p.eseComptPct ?? null,
     combPct: absent ? null : p.combPct ?? null,
@@ -108,9 +109,9 @@ function gracingOf(papers, grace, refused, order, weightage) {
   const graced = papers.filter(p => p.grace).sort((a, b) => at(a.paperCode) - at(b.paperCode)).map(p => {
     const g = p.grace;
     return {
-      // The grace in points: how far the ESE (ESE grace) or COMB (COMB grace) was short of its pass mark. It costs that
-      // share of the ESE maximum in marks: 3 points on an ESE out of 75 cost 2.25 marks.
-      courseCode: p.paperCode, title: p.title ?? null, kind: g.kind, marks: g.marks, exactMarks: g.exactMarks ?? g.marks, points: marksOf(g.toPct - g.fromPct), passPct: g.toPct, shortPct: g.fromPct,
+      // The grace in points: how far the ESE (ESE grace) or COMB (COMB grace) was short of its pass mark. `marks` is what
+      // the pool was charged, in `unit`: those points, or marks in results from before 25 Nov 2026.
+      courseCode: p.paperCode, title: p.title ?? null, kind: g.kind, unit: g.unit ?? "marks", marks: g.marks, exactMarks: g.exactMarks ?? g.marks, points: marksOf(g.toPct - g.fromPct), passPct: g.toPct, shortPct: g.fromPct,
       eseMax: p.overrides?.eseMax ?? p.course?.eseMax ?? null, eseFrom: asNum(p.ese), eseTo: g.gracedMarks,
       esePctFrom: g.eseFromPct, esePctTo: g.eseToPct,
       combPctFrom: combBefore(p, weightage), combPctTo: g.kind === "COMB" ? g.toPct : p.combPct ?? null,

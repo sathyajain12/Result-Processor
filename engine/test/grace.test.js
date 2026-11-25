@@ -52,7 +52,7 @@ test("the Controller's example: pool 5, spent in seriatim", () => {
   const refused = g.codes(EXCEPTION.GRACE_NOT_AVAILABLE);
   assert.equal(refused.length, 1);
   assert.equal(refused[0].paperCode, "UCOM-503");
-  assert.match(refused[0].message, /needs 2 grace marks, but only 1 of the pool of 5/);
+  assert.match(refused[0].message, /needs 2 grace points, but only 1 of the pool of 5/);
   assert.equal(g.codes(EXCEPTION.GRACE_APPLIED).length, 3);
   assert.deepEqual(g.r.failedCourses, ["UCOM-503"]);
 });
@@ -71,16 +71,42 @@ test("seriatim follows the CMF Sequence before course code", () => {
   assert.equal(g.paper("UCHM-203").grace, undefined);
 });
 
-test("a paper out of 50 makes the pool 4.5 and its shortfall costs actual marks", () => {
+test("a paper out of 50 makes the pool 4.5 and its shortfall costs percentage points, not marks", () => {
   const courses = [theory("A-1", { eseMax: 50 }), theory("A-2"), theory("A-3"), theory("A-4"), theory("A-5")];
   const g = grade(courses, [["A-1", 30, 19], ["A-2", 40, 70], ["A-3", 40, 70], ["A-4", 40, 70], ["A-5", 40, 70]]);
   assert.equal(g.r.grace.pool, 4.5);
   const p = g.paper("A-1");
-  assert.equal(p.grace.marks, 1);
+  assert.equal(p.grace.marks, 2);   // 19/50 is 38%
+  assert.equal(p.grace.unit, "points");
   assert.equal(p.grace.gracedMarks, 20);
   assert.equal(p.result.eseComptPct, 40);
   assert.equal(p.result.status, "Pass");
-  assert.equal(g.r.grace.left, 3.5);
+  assert.equal(g.r.grace.left, 2.5);
+});
+
+test("grace is in ESE %: 22 out of 60 is 37%, so it takes 3 of a pool of 3.4", () => {
+  // UCOM-301, Nov 2026: CIE 31/60, ESE 22/60. The semester's ESE maximum is 340.
+  const courses = [theory("U-1", { cieMax: 60, eseMax: 60 }), theory("U-2"), theory("U-3", { eseMax: 60 }), theory("U-4", { eseMax: 60 }), theory("U-5", { eseMax: 60 })];
+  const g = grade(courses, [["U-1", 31, 22], ["U-2", 40, 75], ["U-3", 40, 35], ["U-4", 40, 35], ["U-5", 40, 38]]);
+  const p = g.paper("U-1");
+  assert.deepEqual([g.r.grace.pool, g.r.grace.used, g.r.grace.left], [3.4, 3, 0.4]);
+  assert.deepEqual([p.grace.kind, p.grace.unit, p.grace.marks, p.grace.fromPct, p.grace.toPct], ["ESE", "points", 3, 37, 40]);
+  assert.deepEqual([p.eseRaw, p.result.eseComptPct, p.result.combPct, p.result.combNP, p.result.status], [22, 40, 46, 5, "Pass"]);
+  assert.match(g.codes(EXCEPTION.GRACE_APPLIED)[0].message, /Graced \+3 points on U-1: ESE 37% to 40%/);
+});
+
+test("ESE 22/60 and 23/60 need 3 + 2 points, which a pool of 3.4 does not cover", () => {
+  const courses = [theory("U-1", { cieMax: 60, eseMax: 60 }), theory("U-2", { cieMax: 60, eseMax: 60 }), theory("U-3"), theory("U-4", { eseMax: 60 }), theory("U-5", { eseMax: 60 })];
+  const g = grade(courses, [["U-1", 31, 22], ["U-2", 31, 23], ["U-3", 40, 75], ["U-4", 40, 35], ["U-5", 40, 35]]);
+  assert.equal(g.paper("U-1").grace.marks, 3);
+  assert.equal(g.paper("U-2").grace, undefined);
+  assert.equal(g.paper("U-2").result.status, "Fails");
+});
+
+test("the range is on the rounded ESE %: 36.25% is 36 and is not graced", () => {
+  const others = ["A-2", "A-3", "A-4", "A-5"];
+  const p = grade([theory("A-1", { eseMax: 80 }), ...others.map(c => theory(c))], [["A-1", 30, 29], ...others.map(c => [c, 40, 70])]).paper("A-1");
+  assert.deepEqual([p.grace, p.result.eseComptPct, p.result.status], [undefined, 36, "Fails"]);
 });
 
 test("COMB grace: CIE 30, ESE 46 costs the COMB shortfall of 2 and ESE becomes 49, the lowest that passes", () => {
@@ -137,14 +163,35 @@ test("rule 6: a paper takes one kind of grace", () => {
   assert.equal(g.r.grace.used, 2);
 });
 
-test("a COMB shortfall can be covered when the ESE one cannot", () => {
+test("policy I-6: COMB grace does not rescue a paper whose ESE also fails", () => {
   // ESE 38 needs 2, COMB 39 needs 1, pool 1.
   const g = grade([theory("A-1", { cieMax: 100 })], [["A-1", 40, 38]]);
-  const p = g.paper("A-1");
-  assert.equal(p.grace.kind, "COMB");
-  assert.equal(p.grace.marks, 1);
-  assert.equal(p.result.status, "Pass");
-  assert.equal(p.result.eseComptPct, 40);
+  assert.equal(g.paper("A-1").grace, undefined);
+  assert.equal(g.paper("A-1").result.status, "Fails");
+  assert.equal(g.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].details.needed, 2);
+  // ESE 38 and CIE 38: ESE grace leaves COMB at 39, so neither kind applies, whatever the pool.
+  const others = ["A-2", "A-3", "A-4", "A-5"];
+  const both = grade([theory("A-1", { cieMax: 100 }), ...others.map(c => theory(c))], [["A-1", 38, 38], ...others.map(c => [c, 40, 70])]);
+  assert.equal(both.paper("A-1").grace, undefined);
+  assert.equal(both.paper("A-1").result.status, "Fails");
+  assert.equal(both.codes(EXCEPTION.GRACE_NOT_AVAILABLE).length, 0);
+});
+
+test("the policy's I-4 table holds when UCOM-503 is short on COMB too: it fails and UCOM-504 is graced", () => {
+  const codes = ["UCOM-501", "UCOM-502", "UCOM-503", "UCOM-504", "UCOM-505"], ese = [39, 37, 38, 39, 77];
+  const g = grade(codes.map(c => theory(c, { cieMax: 100 })), codes.map((c, i) => [c, i === 2 ? 40 : 60, ese[i]]));
+  assert.deepEqual(codes.map(c => [g.paper(c).grace?.marks ?? null, g.paper(c).result.status]), [[1, "Pass"], [3, "Pass"], [null, "Fails"], [1, "Pass"], [null, "Pass"]]);
+});
+
+test("COMB that already rounds to its pass mark takes no COMB grace: only the ESE is short", () => {
+  // CIE 41, ESE 38: COMB 39.5 is 40. The ESE needs 2, and the pool of 1 does not cover it.
+  const short = grade([theory("A-1", { cieMax: 100 })], [["A-1", 41, 38]]);
+  assert.equal(short.paper("A-1").result.combPct, 40);
+  assert.equal(short.paper("A-1").grace, undefined);
+  assert.equal(short.paper("A-1").result.status, "Fails");
+  assert.equal(short.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].details.needed, 2);
+  const p = grade([theory("A-1", { cieMax: 100 }), theory("A-2")], [["A-1", 41, 38], ["A-2", 40, 70]]).paper("A-1");
+  assert.deepEqual([p.grace.kind, p.grace.marks, p.result.status], ["ESE", 2, "Pass"]);
 });
 
 test("a paper still failing on ESE is not graced through COMB", () => {
@@ -176,36 +223,32 @@ test("the range is the policy's > 36% and < 40%: 36% and 40% are not graced, 36.
   assert.equal(go(40).grace, undefined);
   assert.equal(go(40).result.status, "Pass");
   assert.equal(go(37).grace.marks, 3);
-  assert.equal(go(36.5).grace.marks, 4);   // 3.5 short, rounded up to whole marks
+  assert.equal(go(36.5).grace.marks, 3);   // the sheets show 37
 });
 
-test("exact percentages: 36.5 is 3.5 short, not the 3 its rounded 37 would be, and is graced 4 whole marks", () => {
-  const g = grade([theory("A-1"), theory("A-2"), theory("A-3"), theory("A-4")], [["A-1", 30, 36.5], ["A-2", 40, 70], ["A-3", 40, 70], ["A-4", 40, 70]]);
+test("the shortfall is on the rounded percentage: 36.5 shows as 37 and costs 3", () => {
+  const g = grade([theory("A-1"), theory("A-2"), theory("A-3")], [["A-1", 30, 36.5], ["A-2", 40, 70], ["A-3", 40, 70]]);
   const p = g.paper("A-1");
-  assert.deepEqual([p.grace.exactMarks, p.grace.marks, p.grace.fromPct, p.grace.gracedMarks, p.result.status], [3.5, 4, 36.5, 40.5, "Pass"]);
+  assert.deepEqual([p.grace.marks, p.grace.fromPct, p.grace.gracedMarks, p.result.status], [3, 37, 40, "Pass"]);
   assert.equal(g.r.grace.left, 0);
-  // With a pool of 3 it cannot be covered, though its rounded 37 would have cost exactly 3.
-  const short = grade([theory("A-1"), theory("A-2"), theory("A-3")], [["A-1", 30, 36.5], ["A-2", 40, 70], ["A-3", 40, 70]]);
-  assert.equal(short.paper("A-1").grace, undefined);
-  assert.match(short.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].message, /needs 4 grace marks/);
 });
 
-test("COMB grace is also given in whole marks: a 1.5-mark COMB shortfall costs 2", () => {
-  // CIE 30/100 and ESE 34.5/75 (46%) at 50/50: COMB 38, 2 points short of 40, which is 1.5 marks of an ESE out of 75.
-  const g = grade([theory("A-1", { cieMax: 100, eseMax: 75 }), theory("A-2"), theory("A-3")], [["A-1", 30, 34.5], ["A-2", 40, 70], ["A-3", 40, 70]]);
+test("COMB grace also costs percentage points: 2 points on an ESE out of 75 cost 2", () => {
+  // CIE 30/100 and ESE 34/75 (45%) at 50/50: COMB 38, 2 points short of 40. ESE 49% gives COMB 39.5, shown as 40.
+  const g = grade([theory("A-1", { cieMax: 100, eseMax: 75 }), theory("A-2"), theory("A-3")], [["A-1", 30, 34], ["A-2", 40, 70], ["A-3", 40, 70]]);
   const p = g.paper("A-1");
-  assert.deepEqual([p.grace.kind, p.grace.exactMarks, p.grace.marks, p.result.status], ["COMB", 1.5, 2, "Pass"]);
+  assert.deepEqual([p.grace.kind, p.grace.marks, p.grace.eseFromPct, p.grace.eseToPct, p.result.combPct, p.result.status], ["COMB", 2, 45, 49, 40, "Pass"]);
   assert.equal(g.r.grace.left, 0.75);
 });
 
-test("M.Tech: ESE 35 out of 75 is 46.67%, inside the range at a pass mark of 50; 2.5 marks short, graced 3 whole marks", () => {
+test("M.Tech: ESE 35 out of 75 is 46.67%, inside the range at a pass mark of 50; shown as 47, graced 3 points to 50", () => {
   const mt = { passCategory: 3, cieNP: "I-B", eseNP: "I-B", combNP: "I-B" };
   const g = grade([theory("T-1", { ...mt, cieMax: 25, eseMax: 75, cieWeight: 0.25, eseWeight: 0.75 }), theory("T-2", mt), theory("T-3", { ...mt, eseMax: 50 }), theory("T-4", mt)],
     [["T-1", 25, 35], ["T-2", 40, 70], ["T-3", 40, 40], ["T-4", 40, 70]], { programme: "MTECH" });
   assert.equal(g.r.grace.pool, 3.25);
   const p = g.paper("T-1");
-  assert.deepEqual([p.grace.kind, p.grace.fromPct, p.grace.exactMarks, p.grace.marks, p.grace.gracedMarks, p.grace.eseToPct, p.grace.combFromPct], ["ESE", 46.67, 2.5, 3, 38, 50.67, 60]);
-  assert.deepEqual([p.result.eseComptPct, p.result.combPct, p.result.status], [51, 63, "Pass"]);
+  assert.deepEqual([p.grace.kind, p.grace.fromPct, p.grace.marks, p.grace.gracedMarks, p.grace.eseToPct, p.grace.combFromPct], ["ESE", 47, 3, 37.5, 50, 60]);
+  assert.deepEqual([p.result.eseComptPct, p.result.combPct, p.result.status], [50, 63, "Pass"]);
   assert.equal(g.r.grace.left, 0.25);
   // 34 out of 75 is 45.33%: below the range.
   const below = grade([theory("T-1", { ...mt, cieMax: 25, eseMax: 75, cieWeight: 0.25, eseWeight: 0.75 }), theory("T-2", mt)], [["T-1", 25, 34], ["T-2", 40, 70]], { programme: "MTECH" });
@@ -257,7 +300,17 @@ test("PG: COMB 48 graced to 50 at pass category 2", () => {
   assert.equal(p.grace.marks, 2);
   assert.equal(p.result.combPct, 50);
   assert.equal(p.result.status, "Pass");
-  assert.match(g.codes(EXCEPTION.GRACE_APPLIED)[0].message, /Add the grace to E1, or to TEB/);
+  // ESE 46 to 49: the average of E1 and E2 rises by 3, so E1 by 6.
+  assert.match(g.codes(EXCEPTION.GRACE_APPLIED)[0].message, /Add 6 marks to E1, twice the 3 marks the ESE average/);
+  assert.match(g.codes(EXCEPTION.GRACE_APPLIED)[0].message, /on TEB instead, so that the final ESE rises by 3 marks/);
+});
+
+test("PG: the E1 note is in marks, not points: ESE 35 out of 75 rises 2.5 to 37.5, so E1 takes 5", () => {
+  const mt = { passCategory: 3, cieNP: "I-B", eseNP: "I-B", combNP: "I-B" };
+  const g = grade([theory("T-1", { ...mt, cieMax: 25, eseMax: 75, cieWeight: 0.25, eseWeight: 0.75 }), ...["T-2", "T-3", "T-4"].map(c => theory(c, mt))],
+    [["T-1", 25, 35], ...["T-2", "T-3", "T-4"].map(c => [c, 40, 70])], { programme: "MTECH" });
+  assert.equal(g.paper("T-1").grace.marks, 3);
+  assert.match(g.codes(EXCEPTION.GRACE_APPLIED)[0].message, /Add 5 marks to E1, twice the 2\.5 marks/);
 });
 
 test("PG: COMB 46 is outside the range at a pass mark of 50", () => {
@@ -329,7 +382,7 @@ test("UG S1: an exhausted pool means no grace and borderline papers fail", () =>
   assert.equal(g.paper("UCOM-503").grace, undefined);
   assert.equal(g.paper("UCOM-503").result.status, "Fails");
   assert.equal(g.codes(EXCEPTION.GRACE_NOT_AVAILABLE).length, 1);
-  assert.match(g.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].message, /needs 1 grace mark, but none of the pool of 5 is left/);
+  assert.match(g.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].message, /needs 1 grace point, but none of the pool of 5 is left/);
 });
 
 test("UG S2 and PG S1 get a fresh pool", () => {

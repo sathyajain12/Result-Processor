@@ -36,7 +36,7 @@ export function processBatch({ reference, students, marks, semCredits = {}, poli
 export { processSession, finalizeSession, DEFAULT_THRESHOLDS, normalizeMark, normalizePaperCode, batchKey, isNptel, courseGroup, SEVERITY, EXCEPTION, WITHHOLDABLE } from "./session.js";
 export { computeCgpa, semesterNumber, CGPA_STATUS } from "./cgpa.js";
 export { programmesMatch, programmeLevel, isCohortProgramme } from "./course.js";
-export const ENGINE_VERSION = "1.1.0";
+export const ENGINE_VERSION = "1.2.0";
 export * from "./ingest.js";
 export { compactPaper, expandPaper, COURSE_SNAPSHOT } from "./compact.js";
 export { mergeSupplementary } from "./supplementary.js";

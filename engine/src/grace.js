@@ -5,19 +5,17 @@ import { seriatimOrder } from "./course.js";
 // Grace marks. A student gets a pool of 1% of the total ESE maximum of the semester's papers, spent in seriatim on failed
 // Theory papers less than 4 points below a pass mark: the Gracing Policy's "> 36% and < 40%" at a pass mark of 40.
 // A paper takes one kind of grace, and only if it then passes:
-//   ESE grace   ESE is raised to its pass mark; costs the ESE shortfall.
-//   COMB grace  ESE is raised, a whole mark at a time, to the lowest mark at which the paper passes (COMB rounded as the
-//               sheets do), CIE untouched; costs the COMB shortfall. Only
-//               where the ESE passes or is itself in that range.
-// The range and the shortfall use the exact percentages of the marks (35 out of 75 is 46.67%, not the 47% the marks
-// sheets show), to two decimals; whether a paper passes still goes by the sheets' rounded percentages. A shortfall is
-// in percentage points and costs that share of the paper's ESE maximum, in actual marks: 3.33 points on an ESE out of 75
-// cost 2.5 marks. Grace is then given in whole marks, rounded up so the pass mark is still reached: 2.5 becomes 3, and
-// ESE grace raises the ESE by that many marks (35 to 38 out of 75, 50.67%). The pool itself keeps its decimals (3.25).
+//   ESE grace   ESE % is raised to its pass mark; costs the ESE shortfall.
+//   COMB grace  ESE % is raised, a whole point at a time, to the lowest at which the paper passes (COMB rounded as the
+//               sheets do), CIE untouched; costs the COMB shortfall. Only where the ESE itself passes: a paper short on
+//               both is graced on ESE or not at all (policy I-6; the user's decision, 25 Nov 2026).
+// Grace is given in ESE %, not in marks (the user's decision, 25 Nov 2026): the marks obtained stay as they are, and a
+// shortfall is taken from the pool in percentage points, whatever the paper's ESE maximum. 22 out of 60 is 37% on the
+// sheets, 3 points short of 40, so it costs 3. The range and the shortfall both go by the sheets' rounded percentages, so a
+// paper is 1, 2 or 3 short: 36.25% is 36 and is not graced (the user's decision, 25 Nov 2026, replacing the exact ones).
+// The cost is kept in `marks`, with unit "points"; results computed before 25 Nov 2026 have no unit and really are marks.
 
 const BELOW = 4;   // "> 36%" at a pass mark of 40
-// Whole marks, rounded up; the exact cost is worked out to two decimals first, so 2.00 stays 2.
-const wholeMarks = x => Math.ceil(marksOf(x) - 1e-9);
 const marksOf = x => roundSheets(x, 2);
 const effective = p => (p.overrides ? { ...p.course, ...p.overrides } : p.course);
 
@@ -40,15 +38,8 @@ export function passMarks(course, reference) {
 
 const inWindow = (value, pass) => isNum(value) && isNum(pass) && value < pass && value > pass - BELOW;
 
-// The exact percentages of a paper's marks, to two decimals: CIE, ESE, and COMB from them with the paper's weights.
-function exactPcts(p, c, reference) {
-  const of = (marks, max) => (isNum(marks) && isNum(max) && max > 0 ? (marks / max) * 100 : null);
-  const cie = of(p.cieRaw, c.cieMax), ese = of(p.eseRaw, c.eseMax);
-  const weights = isNum(c.cieWeight) && isNum(c.eseWeight) ? { cie: c.cieWeight, ese: c.eseWeight } : reference.weightage?.[String(c.weightageCategory)] ?? null;
-  const comb = c.calcType === CALC_TYPE.ESE_ONLY ? ese
-    : c.calcType === CALC_TYPE.CIE_AND_ESE && weights && isNum(ese) ? (cie ?? 0) * weights.cie + ese * weights.ese : null;
-  return { ese: isNum(ese) ? marksOf(ese) : null, comb: isNum(comb) ? marksOf(comb) : null };
-}
+// The marks an ESE % stands for, which is how computePaper takes a graced ESE.
+const marksAt = (pct, max) => roundSheets((pct * max) / 100, 4);
 
 const seriatim = (a, b) => seriatimOrder({ sequence: a.course?.sequence, code: a.paperCode }, { sequence: b.course?.sequence, code: b.paperCode });
 
@@ -75,16 +66,15 @@ export function supplementaryGrace({ basePapers, postgraduate, attempt }) {
   return { pool, usedBefore: terminal ? 0 : usedBefore, available: terminal ? pool : Math.max(0, marksOf(pool - usedBefore)), attempt, terminal };
 }
 
-function raiseEseForComb(p, course, comb, exact, recompute) {
-  if (!isNum(course.eseMax) || course.eseMax <= 0) return null;
-  const shortfall = marksOf(comb - exact.comb);
-  // The lowest ESE, a whole mark at a time above the one obtained, at which the paper passes: COMB reaches its pass mark
+function raiseEseForComb(p, course, recompute) {
+  if (!isNum(course.eseMax) || course.eseMax <= 0 || !isNum(p.result.eseComptPct)) return null;
+  // The lowest ESE %, a whole point at a time above the one obtained, at which the paper passes: COMB reaches its pass mark
   // as the sheets round it, and the ESE passes too. CIE 52, ESE 42 at 50/50 is COMB 47; ESE 47 gives COMB 49.5, which
   // the sheets round to 50, so the ESE becomes 47 (not the 48 that makes COMB exactly 50).
-  for (let k = 1; p.eseRaw + k <= course.eseMax; k++) {
-    const gracedMarks = marksOf(p.eseRaw + k);
+  for (let eseToPct = p.result.eseComptPct + 1; eseToPct <= 100; eseToPct++) {
+    const gracedMarks = marksAt(eseToPct, course.eseMax);
     const trial = recompute(p, gracedMarks);
-    if (trial.status === STATUS.PASS) return { trial, eseToPct: marksOf((gracedMarks / course.eseMax) * 100), gracedMarks, shortfall };
+    if (trial.status === STATUS.PASS) return { trial, eseToPct, gracedMarks };
   }
   return null;
 }
@@ -102,43 +92,35 @@ export function applyGrace(papers, { available, reference, recompute }) {
     if (c.calcType === CALC_TYPE.CIE_AND_ESE && isNum(c.cieMax) && c.cieMax > 0 && !isNum(p.cieRaw)) continue;
 
     const pass = passMarks(c, reference);
-    const exact = exactPcts(p, c, reference);
-    const eseIn = inWindow(exact.ese, pass.ese);
-    // COMB grace only where the ESE itself passes or is within the range: an ESE further below its pass mark stays failed,
-    // even when raising it would bring COMB up (CIE 40%, ESE 34: COMB 37, but the ESE is 6 short).
-    const eseWithin = !isNum(pass.ese) || (isNum(exact.ese) && exact.ese > pass.ese - BELOW);
-    const combIn = c.calcType === CALC_TYPE.CIE_AND_ESE && eseWithin && inWindow(exact.comb, pass.comb);
+    const eseIn = inWindow(r.eseComptPct, pass.ese);
+    const esePasses = !isNum(pass.ese) || (isNum(r.eseComptPct) && r.eseComptPct >= pass.ese);
+    const combIn = c.calcType === CALC_TYPE.CIE_AND_ESE && esePasses && inWindow(r.combPct, pass.comb);
     if (!eseIn && !combIn) continue;
     if (!isTheory(c)) { if (typeBlank(c)) noType.push(p); continue; }
 
-    const options = [];
+    // ESE grace or COMB grace, never both: COMB grace is only for a paper whose ESE passes.
+    let grace = null, trial = null;
     if (eseIn) {
-      const exactMarks = marksOf((marksOf(pass.ese - exact.ese) * c.eseMax) / 100);
-      const marks = wholeMarks(exactMarks);
-      const gracedMarks = marksOf(p.eseRaw + marks);
-      const trial = recompute(p, gracedMarks);
+      const gracedMarks = marksAt(pass.ese, c.eseMax);
+      trial = recompute(p, gracedMarks);
       if (trial.status === STATUS.PASS) {
-        options.push({ kind: "ESE", marks, exactMarks, gracedMarks, trial,
-          fromPct: exact.ese, toPct: pass.ese, eseFromPct: exact.ese, eseToPct: marksOf((gracedMarks / c.eseMax) * 100), combFromPct: exact.comb });
+        grace = { kind: "ESE", unit: "points", marks: marksOf(pass.ese - r.eseComptPct), gracedMarks,
+          fromPct: r.eseComptPct, toPct: pass.ese, eseFromPct: r.eseComptPct, eseToPct: pass.ese, combFromPct: r.combPct };
+      }
+    } else {
+      const raised = raiseEseForComb(p, c, recompute);
+      if (raised) {
+        trial = raised.trial;
+        grace = { kind: "COMB", unit: "points", marks: marksOf(pass.comb - r.combPct), gracedMarks: raised.gracedMarks,
+          fromPct: r.combPct, toPct: pass.comb, eseFromPct: r.eseComptPct, eseToPct: raised.eseToPct, combFromPct: r.combPct };
       }
     }
-    if (combIn) {
-      const raised = raiseEseForComb(p, c, pass.comb, exact, recompute);
-      if (raised && raised.trial.status === STATUS.PASS) {
-        const exactMarks = marksOf((raised.shortfall * c.eseMax) / 100);
-        options.push({ kind: "COMB", marks: wholeMarks(exactMarks), exactMarks, gracedMarks: raised.gracedMarks, trial: raised.trial,
-          fromPct: exact.comb, toPct: pass.comb, eseFromPct: exact.ese, eseToPct: raised.eseToPct, combFromPct: exact.comb });
-      }
-    }
-    if (!options.length) continue;
+    if (!grace) continue;
 
-    // ESE grace comes first; COMB grace steps in only where ESE grace does not apply or the pool cannot cover it.
-    const chosen = options.find(o => o.marks <= left);
-    if (!chosen) {
-      refused.push({ paper: p, needed: Math.min(...options.map(o => o.marks)), left });
+    if (grace.marks > left) {
+      refused.push({ paper: p, needed: grace.marks, left });
       continue;
     }
-    const { trial, ...grace } = chosen;
     p.result = trial;
     p.grace = grace;
     left = marksOf(left - grace.marks);

@@ -42,7 +42,7 @@ export function computePaper(marks, course, reference, policy = POLICY.DEFAULT, 
   const eseComptPct = eseUsable ? eseFinalPct : null;
   if (isNum(eseMax) && eseMax !== 0) {
     step("ese", "ESE", eseComptPct, ese === "A" ? "Absent"
-      : eseRound !== null ? `${eseRound} / ${eseMax}${isBlank(eseGraced) ? "" : `, graced to ${eseGraced}`}` : "No ESE mark");
+      : eseRound !== null ? `${eseRound} / ${eseMax}${isBlank(eseGraced) ? "" : `, graced to ${eseFinalPct}%`}` : "No ESE mark");
   }
 
   let eseNP = NP_NONE;

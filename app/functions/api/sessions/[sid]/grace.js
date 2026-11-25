@@ -9,7 +9,7 @@ import { approvalMap, studentStatus } from "../../../_lib/state.js";
 // ones (json_each), and each row is sent as a list of values (FIELDS order).
 const FIELDS = ["regdNo", "batchKey", "name", "campus", "programme", "semester", "paperCode", "title", "credits",
   "cie", "cieMax", "ese", "eseMax", "kind", "marks", "gracedMarks", "fromPct", "toPct", "eseFromPct", "eseToPct", "combPct",
-  "pool", "used", "left", "status", "batchId"];
+  "pool", "used", "left", "unit", "status", "batchId"];
 const REFUSED_FIELDS = ["regdNo", "batchKey", "name", "campus", "programme", "semester", "paperCode", "message", "needed", "left", "batchId"];
 
 export async function onRequestGet({ env, params }) {
@@ -25,7 +25,7 @@ export async function onRequestGet({ env, params }) {
         json_extract(p.value, '$.grace.kind'), json_extract(p.value, '$.grace.marks'), json_extract(p.value, '$.grace.gracedMarks'),
         json_extract(p.value, '$.grace.fromPct'), json_extract(p.value, '$.grace.toPct'), json_extract(p.value, '$.grace.eseFromPct'),
         json_extract(p.value, '$.grace.eseToPct'), json_extract(p.value, '$.combPct'),
-        json_extract(r.reasons, '$.grace.pool'), json_extract(r.reasons, '$.grace.used'), json_extract(r.reasons, '$.grace.left'),
+        json_extract(r.reasons, '$.grace.pool'), json_extract(r.reasons, '$.grace.used'), json_extract(r.reasons, '$.grace.left'), json_extract(p.value, '$.grace.unit'),
         r.state, r.releasable, r.digest
       FROM student_results r JOIN json_each(r.papers) p LEFT JOIN students s ON s.session_id = ? AND s.regd_no = r.regd_no
       WHERE r.run_id = ? AND json_extract(p.value, '$.grace') IS NOT NULL`).bind(params.sid, run.id).raw(),
@@ -39,7 +39,7 @@ export async function onRequestGet({ env, params }) {
   const batchId = new Map(batches.map(b => [b.key, b.id]));
   // state, releasable and digest give where the result stands (with its approval); they are replaced by that status.
   for (const r of rows) {
-    const [state, releasable, digest] = r.splice(24, 3);
+    const [state, releasable, digest] = r.splice(25, 3);
     r.push(studentStatus({ regd_no: r[0], state, releasable, digest }, approvals.get(r[0])), batchId.get(r[1]) ?? null);
   }
   for (const r of refused) r.push(batchId.get(r[1]) ?? null);

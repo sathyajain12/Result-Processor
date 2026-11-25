@@ -96,11 +96,11 @@ test("an absent paper shows Ab and earns nothing", () => {
   assert.equal(e.summary.semesterGpa, "Absent");
 });
 
-test("a graced paper shows the graced ESE marks and says so", () => {
+test("a graced paper shows the ESE marks obtained, the graced ESE % and says so", () => {
   const courses = COURSES.map(c => (c.code === "MTCS-301(noc26_cs144)" ? { ...c, eseMax: 100, cieMax: 100, cieWeight: 0.5, eseWeight: 0.5 } : c));
   const e = entry([["MAWR-300", 41, null], ["MTCS-302", 49, null], ["MTCS-301(noc26_cs144)", 60, 49]], courses);
   const g = e.rows[0];
-  assert.deepEqual([g.eseMarks, g.esePct, g.earnedCred, g.remarks, g.graced], [50, 50, 4, "Graced 1 point (ESE raised from 49 to 50)", true]);
+  assert.deepEqual([g.eseMarks, g.esePct, g.earnedCred, g.remarks, g.graced], [49, 50, 4, "Graced 1 point (ESE raised from 49 to 50)", true]);
 });
 
 test("a graced student's register lists the grace: the paper, what was raised and the pool", () => {
@@ -108,19 +108,24 @@ test("a graced student's register lists the grace: the paper, what was raised an
   const e = entry([["MAWR-300", 41, null], ["MTCS-302", 49, null], ["MTCS-301(noc26_cs144)", 60, 49]], courses);
   assert.deepEqual(e.gracing, {
     pool: 1, available: 1, used: 1, left: 0, attempt: null, terminal: null, usedBefore: null,
-    papers: [{ courseCode: "MTCS-301(noc26_cs144)", title: "Elective-IV: Cyber Security and Privacy", kind: "ESE", marks: 1, exactMarks: 1, points: 1, passPct: 50, shortPct: 49, eseMax: 100,
-      eseFrom: 49, eseTo: 50, esePctFrom: 49, esePctTo: 50, combPctFrom: 54.5, combPctTo: 55, combNp: 6 }],
+    papers: [{ courseCode: "MTCS-301(noc26_cs144)", title: "Elective-IV: Cyber Security and Privacy", kind: "ESE", unit: "points", marks: 1, exactMarks: 1, points: 1, passPct: 50, shortPct: 49, eseMax: 100,
+      eseFrom: 49, eseTo: 50, esePctFrom: 49, esePctTo: 50, combPctFrom: 55, combPctTo: 55, combNp: 6 }],
     notGraced: []
   });
 });
 
-test("the grace remark is in percentage points, and the Gracing table keeps the marks", () => {
+test("the grace remark is in percentage points; results graced in marks, before 25 Nov 2026, keep them", () => {
   const remark = (p, weights = { cieWeight: 0.5, eseWeight: 0.5 }) => {
     const paper = { paperCode: "P", courseCode: "P", title: "T", credits: 4, status: "Pass", combNP: 5, ...p, course: { calcType: 2, cieMax: 60, eseMax: 60, ...weights } };
     const e = registerEntry({ student: { regdNo: "S1" }, result: {}, papers: [paper], courses: new Map(), grace: null });
     return [e.rows[0].remarks, e.rows[0].eseMarks, e.gracing.papers[0].marks];
   };
-  // 22/60: 3 points on the register's rounded 37%, 2 marks of the pool.
+  // 22/60 in points: the marks obtained stay, and the pool is charged the points in the remark.
+  assert.deepEqual(remark({ cie: 31, ese: 22, ciePct: 52, eseComptPct: 40, combPct: 46, grace: { kind: "ESE", unit: "points", marks: 3, gracedMarks: 24, fromPct: 37, toPct: 40, eseFromPct: 37, eseToPct: 40, combFromPct: 45 } }),
+    ["Graced 3 points (ESE raised from 37 to 40)", 22, 3]);
+  assert.equal(remark({ cie: 22, ese: 29, ciePct: 60, eseComptPct: 40, combPct: 50, grace: { kind: "ESE", unit: "points", marks: 3.75, gracedMarks: 24, fromPct: 36.25, toPct: 40, eseFromPct: 36.25, eseToPct: 40, combFromPct: 48 } })[0],
+    "Graced 3.75 points (ESE raised from 36.25 to 40)");
+  // The same 22/60 graced in marks: 3 points on the register's rounded 37%, 2 marks of the pool.
   assert.deepEqual(remark({ cie: 31, ese: 22, ciePct: 52, eseComptPct: 40, combPct: 46, grace: { kind: "ESE", marks: 2, exactMarks: 2, gracedMarks: 24, fromPct: 36.67, toPct: 40, eseFromPct: 36.67, eseToPct: 40 } }),
     ["Graced 3 points (ESE raised from 37 to 40)", 24, 2]);
   // Whole marks take the ESE past its pass mark: 38/75 is 50.67%, shown as 51.

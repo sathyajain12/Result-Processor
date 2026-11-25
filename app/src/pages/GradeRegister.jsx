@@ -17,28 +17,28 @@ const HEAD = ["Name", "Regd. No.", "Campus", "Programme", "Semester"];
 const COLUMNS = ["S.No.", "Course Code", "Course Title", "Type", "Category", "Credits", "Weightage (CIE/ESE)", "CIE Marks", "ESE Marks", "CIE%", "ESE%", "COMB%", "CIE-NP", "ESE-NP", "COMB-NP", "EarnedCred", "EarnedCrPoints", "Remarks"];
 const SUMMARY = ["Sum of EarnedCred", "Sum of EarnedCrPoints", "Semester GPA", "Letter Grade", "Qual Grade"];
 
-const GRACE_COLUMNS = ["S.No.", "Course Code", "Course Title", "Grace Type", "Calculation", "Grace Marks Used", "ESE Marks (before → after)", "ESE% (before → after)", "COMB% (before → after)", "COMB-NP", "Result"];
+const GRACE_COLUMNS = ["S.No.", "Course Code", "Course Title", "Grace Type", "Calculation", "Grace Used", "ESE Marks", "ESE% (before → after)", "COMB% (before → after)", "COMB-NP", "Result"];
 const plural = (n, word) => `${whole(n)} ${word}${n === 1 ? "" : "s"}`;
 const fromTo = (a, b, f) => (a === null || a === undefined ? f(b) : `${f(a)} → ${f(b)}`);
 const outOf = (v, max) => (typeof max === "number" && max > 0 ? `${whole(v)}/${whole(max)}` : whole(v));
 
 // The grace pool in a sentence: 1% of the semester's total ESE maximum, and for a supplementary, what that attempt had to spend.
 function poolLine(g) {
-  const spent = `${plural(g.used ?? 0, "mark")} used, ${whole(g.left)} left`;
+  const spent = `${whole(g.used ?? 0)} used, ${whole(g.left)} left`;
   if (g.pool === null) return `${spent}.`;
-  if (!g.attempt) return `Grace pool ${plural(g.pool, "mark")} (1% of ${whole(g.pool * 100)}, the semester's total ESE maximum): ${spent}.`;
-  if (g.terminal) return `Terminal supplementary (attempt ${g.attempt}): a fresh grace pool of ${plural(g.pool, "mark")}: ${spent}.`;
-  return `Supplementary attempt ${g.attempt}: grace pool ${plural(g.pool, "mark")}, ${whole(g.usedBefore)} used in the regular exam, so ${whole(g.available)} available: ${spent}.`;
+  if (!g.attempt) return `Grace pool ${whole(g.pool)} (1% of ${whole(g.pool * 100)}, the semester's total ESE maximum): ${spent}.`;
+  if (g.terminal) return `Terminal supplementary (attempt ${g.attempt}): a fresh grace pool of ${whole(g.pool)}: ${spent}.`;
+  return `Supplementary attempt ${g.attempt}: grace pool ${whole(g.pool)}, ${whole(g.usedBefore)} used in the regular exam, so ${whole(g.available)} available: ${spent}.`;
 }
 
-// How the grace marks were worked out: the points short of the pass mark, as that share of the ESE maximum in marks,
-// rounded up to whole marks. "ESE pass 50% − 46.67% = 3.33 points" / "3.33 × 75 ÷ 100 = 2.5, rounded up to 3 marks".
+// How the grace was worked out: "ESE pass 40% − 37% = 3 points". Results from before 25 Nov 2026 gave grace in marks and
+// have a second line: "3.33 × 75 ÷ 100 = 2.5, rounded up to 3 marks".
 function GraceSum({ p }) {
   const what = p.kind === "COMB" ? "COMB" : "ESE";
   return (
     <span className="reg-grace-calc">
       <span>{what} pass {oneDp(p.passPct)}% − {oneDp(p.shortPct)}% = {plural(p.points, "point")}</span>
-      <span>{whole(p.points)} × {whole(p.eseMax)} ÷ 100 = {p.exactMarks !== p.marks ? `${whole(p.exactMarks)}, rounded up to ${plural(p.marks, "mark")}` : plural(p.marks, "mark")}</span>
+      {p.unit !== "points" && <span>{whole(p.points)} × {whole(p.eseMax)} ÷ 100 = {p.exactMarks !== p.marks ? `${whole(p.exactMarks)}, rounded up to ${plural(p.marks, "mark")}` : plural(p.marks, "mark")}</span>}
     </span>
   );
 }
@@ -55,8 +55,8 @@ function GracingBlock({ g }) {
             {g.papers.map((p, i) => (
               <tr key={p.courseCode}>
                 <td>{i + 1}</td><td className="reg-code">{p.courseCode}</td><td className="reg-title">{shown(p.title)}</td>
-                <td>{p.kind === "COMB" ? "COMB grace" : "ESE grace"}</td><td><GraceSum p={p} /></td><td className="reg-grace-marks">+{whole(p.marks)}</td>
-                <td>{fromTo(p.eseFrom, p.eseTo, v => outOf(v, p.eseMax))}</td>
+                <td>{p.kind === "COMB" ? "COMB grace" : "ESE grace"}</td><td><GraceSum p={p} /></td><td className="reg-grace-marks">+{plural(p.marks, p.unit === "points" ? "point" : "mark")}</td>
+                <td>{p.unit === "points" ? outOf(p.eseFrom, p.eseMax) : fromTo(p.eseFrom, p.eseTo, v => outOf(v, p.eseMax))}</td>
                 <td>{fromTo(p.esePctFrom, p.esePctTo, oneDp)}</td>
                 <td>{fromTo(p.combPctFrom, p.combPctTo, oneDp)}</td>
                 <td>{oneDp(p.combNp)}</td><td>Passed with grace</td>
@@ -66,7 +66,7 @@ function GracingBlock({ g }) {
               <tr key={p.courseCode} className="reg-failed">
                 <td>{g.papers.length + i + 1}</td><td className="reg-code">{p.courseCode}</td>
                 <td className="reg-title" colSpan={GRACE_COLUMNS.length - 3}>
-                  Not graced: needed {plural(p.needed, "grace mark")}, but {p.left ? `only ${whole(p.left)} ${p.left === 1 ? "was" : "were"} left in the pool` : "none was left in the pool"}.
+                  Not graced: needed {whole(p.needed)} from the grace pool, but {p.left ? `only ${whole(p.left)} ${p.left === 1 ? "was" : "were"} left in the pool` : "none was left in the pool"}.
                 </td>
                 <td className="reg-remarks">Failed</td>
               </tr>
