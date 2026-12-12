@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, enc } from "../api.js";
-import { useSession, useCan, useLoad, Loading, EmptyState, Skeleton, Disclosure, useAction, useToast, fmtWhen } from "../components/ui.jsx";
+import { useSession, useCan, useLoad, Loading, EmptyState, Skeleton, Disclosure, useAction, useToast, fmtWhen, Modal } from "../components/ui.jsx";
 import { Icon } from "../components/icons.jsx";
 import { compute as runCompute, computedMessage } from "../lib/compute.js";   // Compute runs in this browser
 
@@ -364,6 +364,13 @@ function Body({ d, sid, reload, session }) {
     }
   };
   const compute = () => run(() => runCompute(sid), computedMessage).then(() => { reload(); session.reload(); });
+  // Stop or start fetching for this session: the morning check (05:30–15:30 IST), Fetch CIE / ESE marks and Fetch now.
+  // Asked in the portal's own dialog.
+  const [dailyAsk, setDailyAsk] = useState(null);   // null, or true to stop / false to start
+  const setDaily = async paused => {
+    if (await run(() => api.post(`/sessions/${enc(sid)}/marksheets/daily`, { paused }), paused ? "Fetching stopped" : "Fetching started")) reload();
+    setDailyAsk(null);
+  };
 
   // One course now, for an emergency: the same rules as Fetch (certified, and validated for ESE), without waiting for the rest.
   const [fetchingKey, setFetchingKey] = useState(null);
@@ -406,13 +413,34 @@ function Body({ d, sid, reload, session }) {
           <div className="row">
             <Link className="btn" to={`/s/${sid}/marksheets/morning`}><Icon name="history" />Morning summary</Link>
             {can.operate && <>
+            {d.daily?.paused
+              ? <button className="btn" disabled={busy} onClick={() => setDailyAsk(false)} title="Start fetching marks again: the morning check, Fetch and Fetch now"><Icon name="unlock" />Start fetching</button>
+              : <button className="btn" disabled={busy || !!progress || !!fetchingKey} onClick={() => setDailyAsk(true)} title="Stop all fetching of marks (the morning check, Fetch and Fetch now) until it is started again"><Icon name="lock" />Stop fetching</button>}
             {d.marksDirty && <button className="btn" disabled={busy || !!progress} onClick={compute}><Icon name="compute" />Compute results</button>}
-            {has("CIE") && <button className="btn primary" disabled={!!progress} onClick={() => fetchAll("CIE")}><Icon name="sync" />Fetch CIE marks</button>}
-            {has("ESE") && <button className="btn primary" disabled={!!progress} onClick={() => fetchAll("ESE")}><Icon name="sync" />Fetch ESE marks</button>}
+            {has("CIE") && <button className="btn primary" disabled={!!progress || d.daily?.paused} title={d.daily?.paused ? "Fetching is stopped" : undefined} onClick={() => fetchAll("CIE")}><Icon name="sync" />Fetch CIE marks</button>}
+            {has("ESE") && <button className="btn primary" disabled={!!progress || d.daily?.paused} title={d.daily?.paused ? "Fetching is stopped" : undefined} onClick={() => fetchAll("ESE")}><Icon name="sync" />Fetch ESE marks</button>}
             </>}
           </div>
         )}
       </div>
+
+      {dailyAsk !== null && (
+        <Modal title={dailyAsk ? "Stop fetching marks?" : "Start fetching marks?"} onClose={() => setDailyAsk(null)} footer={<>
+          <button className="btn" onClick={() => setDailyAsk(null)}>Cancel</button>
+          <button className={`btn ${dailyAsk ? "danger" : "primary"}`} disabled={busy} onClick={() => setDaily(dailyAsk)} autoFocus>
+            <Icon name={dailyAsk ? "lock" : "unlock"} />{dailyAsk ? "Stop fetching" : "Start fetching"}</button>
+        </>}>
+          {dailyAsk
+            ? <p>No marks will be fetched until it is started again: the morning check skips this session, and <b>Fetch CIE marks</b>, <b>Fetch ESE marks</b> and <b>Fetch now</b> are turned off. Marks already fetched stay as they are.</p>
+            : <p>The morning check runs again every morning, 05:30–15:30 IST (if today's had not finished, it carries on from where it stopped), and <b>Fetch CIE marks</b>, <b>Fetch ESE marks</b> and <b>Fetch now</b> work again.</p>}
+        </Modal>
+      )}
+
+      {active.length > 0 && d.daily?.paused && (
+        <div className="notice red mb-3" role="status">
+          Fetching is stopped{d.daily.pausedBy ? ` by ${d.daily.pausedBy}` : ""}{d.daily.pausedAt ? `, ${fmtWhen(d.daily.pausedAt)}` : ""}. No marks are fetched (the morning check, Fetch and Fetch now) until someone clicks <b>Start fetching</b>. Marks already fetched stay as they are.
+        </div>
+      )}
 
       {progress && (
         <div className="sheet pad mb-3" role="status">
@@ -445,7 +473,7 @@ function Body({ d, sid, reload, session }) {
       )}
 
       {sheets.length > 0 && <SheetGroups sid={sid} sheets={sheets} status={statusFilter} setStatus={setStatusFilter}
-        fetchOne={can.operate ? { run: fetchSheet, key: fetchingKey, blocked: !!progress } : null} />}
+        fetchOne={can.operate && !d.daily?.paused ? { run: fetchSheet, key: fetchingKey, blocked: !!progress } : null} />}
       </>}
 
       {tab === "sources" && <>

@@ -52,7 +52,7 @@ function CompletenessRules({ sid }) {
         {state.data && can.admin && !edit && (
           <div className="row">
             {state.data.customised && <button className="btn quiet" disabled={busy} onClick={() => save({ reset: true })}>Reset to defaults</button>}
-            <button className="btn" onClick={() => setEdit({ low: Math.round(state.data.values.lowMarkRatio * 100) })}>Change</button>
+            <button className="btn" onClick={() => setEdit({ low: Math.round(state.data.values.lowMarkRatio * 100), grace: state.data.grace })}>Change</button>
           </div>
         )}
       </div>
@@ -74,6 +74,15 @@ function CompletenessRules({ sid }) {
                     <div className="small muted">A warning to check for typing errors; it never makes a result pending. A mark of 0 always gets its own warning. (Rule 2 warnings.)</div>
                   </td>
                 </tr>
+                <tr>
+                  <td><b>Grace marks</b></td>
+                  <td>
+                    {edit
+                      ? <label className="row" style={{ display: "flex", color: "var(--ink)", gap: 8 }}><input type="checkbox" checked={edit.grace} onChange={e => setEdit({ ...edit, grace: e.target.checked })} style={{ width: "auto" }} />Give grace marks in this session</label>
+                      : v && (t.grace ? <>Grace marks are <b>given</b> in this session.</> : <>Grace marks are <b>not given</b> in this session. <span className="tag">default: given</span></>)}
+                    <div className="small muted">Turn off only for a session whose results must match ones published without grace (April 2026). Failed papers then stay failed and the Gracing page is empty.</div>
+                  </td>
+                </tr>
                 <tr><td><b>Missing mark</b></td><td>A paper without a CIE or ESE mark it needs is Pending and so is the student's result, not failed. <span className="small muted">Fixed rule (Rule 2).</span></td></tr>
                 <tr><td><b>Unreadable mark</b></td><td>Text that is not a mark makes the student's result pending. "A" or "AB" means absent; "L" means the student has left. <span className="small muted">Fixed rule (Rule 2).</span></td></tr>
                 <tr><td><b>Mark vs maximum</b></td><td>A mark above the CMF maximum, or a mark for a component the CMF has no maximum for, is a warning; the mark is used as given. <span className="small muted">Fixed rule (Rule 3B).</span></td></tr>
@@ -84,7 +93,7 @@ function CompletenessRules({ sid }) {
             </table>
             {edit && (
               <div className="row" style={{ marginTop: 12 }}>
-                <button className="btn primary" disabled={busy} onClick={() => save({ lowMarkRatio: Number(edit.low) / 100 })}>Save</button>
+                <button className="btn primary" disabled={busy} onClick={() => save({ lowMarkRatio: Number(edit.low) / 100, grace: !!edit.grace })}>Save</button>
                 <button className="btn quiet" onClick={() => setEdit(null)}>Cancel</button>
                 <span className="small muted">Saved changes apply after the next <Link to={`/s/${sid}`}>Recompute</Link>.</span>
               </div>
@@ -107,7 +116,7 @@ function GracingRules() {
             <tr><td><b>Pool</b></td><td>1% of the total ESE maximum of the student's papers in the semester. Five papers out of 100 give 5; with one out of 50, 4.5. Grace is taken from it in percentage points. Viva and project papers count; internal-only and non-credit papers do not.</td></tr>
             <tr><td><b>Which papers</b></td><td>Failed Theory papers with an ESE (Course Type Theory in the CMF), SWAYAM and NPTEL included. Never Practicals, Viva, Project, or an absent paper.</td></tr>
             <tr><td><b>Range</b></td><td>Above the pass mark less 4 and below the pass mark, on the sheet's rounded percentage (the policy's "&gt; 36% and &lt; 40%"): 37, 38 or 39 at a pass mark of 40; 47, 48 or 49 at 50. 36.25% is 36, so it is not graced; 35 out of 75 (46.67%) is 47, so it is.</td></tr>
-            <tr><td><b>Order</b></td><td>In seriatim: the order papers appear in the Grade register (CMF Sequence, then course code). A paper the remaining pool cannot cover fails, and the next paper is still tried.</td></tr>
+            <tr><td><b>Order</b></td><td>The paper with the most credits first; papers with the same credits in seriatim, the order they appear in the Grade register (CMF Sequence, then course code). A paper the remaining pool cannot cover fails, and the next paper is still tried.</td></tr>
             <tr><td><b>ESE grace</b></td><td>ESE is raised to its pass mark, only if the paper then passes on COMB. Grace is given in ESE %, not in marks: it costs the ESE shortfall in percentage points, on the sheet's rounded percentage, whatever the paper is out of. 39 to 40 costs 1; 19 out of 50 (38%) costs 2; 22 out of 60 (37%) costs 3. The marks obtained stay as they are. The pool keeps its decimals (3.25).</td></tr>
             <tr><td><b>COMB grace</b></td><td>Where the ESE passes and COMB is in the range: ESE % is raised, a whole point at a time, to the lowest at which the paper passes, with COMB rounded as the sheets round it; CIE is not touched. A paper whose ESE also fails is graced on ESE or not at all: CIE 38, ESE 38 would still be COMB 39 after ESE grace, so it fails. It costs the COMB shortfall, in percentage points as for ESE grace: CIE 30, ESE 46, COMB 38 costs 2, and ESE becomes 49 (COMB 39.5, shown as 40). At a PG pass mark of 50, CIE 52 and ESE 42 (COMB 47) cost 3, and ESE becomes 47 (COMB 49.5, shown as 50). A paper takes ESE or COMB grace, never both.</td></tr>
             <tr><td><b>PG and professional</b></td><td>The same rules. The portal holds the final ESE mark, so the note on each graced paper says how many marks to add to E1: twice what the ESE average (E1 and E2) has to rise by. After a third evaluation the grace goes on TEB. Teachers' sheets are not changed.</td></tr>

@@ -15,12 +15,12 @@ const referenceFor = courses => ({
 });
 
 // rows: [paperCode, cie, ese]
-function grade(courses, rows, { programme = "BCOM", gracePool = null, policy = POLICY.DEFAULT } = {}) {
+function grade(courses, rows, { programme = "BCOM", gracePool = null, policy = POLICY.DEFAULT, grace = true } = {}) {
   const courses2 = courses.map(c => ({ ...c, programmes: programme }));
   const students = { S1: { regdNo: "S1", name: "S1", programme, semester: "V", batch: "", semCredits: null } };
   const reference = referenceFor(courses2);
   const out = processSession({
-    reference, students, policy, gracePool,
+    reference, students, policy, gracePool, grace,
     cie: rows.filter(r => r[1] !== undefined && r[1] !== null).map(([paperCode, cie]) => ({ regdNo: "S1", paperCode, raw: cie })),
     ese: rows.filter(r => r[2] !== undefined && r[2] !== null).map(([paperCode, , ese]) => ({ regdNo: "S1", paperCode, raw: ese }))
   });
@@ -57,6 +57,18 @@ test("the Controller's example: pool 5, spent in seriatim", () => {
   assert.deepEqual(g.r.failedCourses, ["UCOM-503"]);
 });
 
+test("a session set to give no grace leaves failed papers failed, with no grace issues", () => {
+  const g = grade(TABLE_COURSES, [
+    ["UCOM-501", 30, 39], ["UCOM-502", 30, 37], ["UCOM-503", 30, 38], ["UCOM-504", 30, 39], ["UCOM-505", 40, 77], ["UCOM-506", 40]
+  ], { grace: false });
+  for (const c of ["UCOM-501", "UCOM-502", "UCOM-503", "UCOM-504"]) {
+    assert.equal(g.paper(c).grace, undefined);
+    assert.equal(g.paper(c).result.status, "Fails");
+  }
+  assert.deepEqual([g.r.grace.used, g.r.grace.off], [0, true]);
+  assert.equal(g.out.exceptions.filter(e => /^GRACE_/.test(e.code)).length, 0);
+});
+
 test("seriatim follows course code, not the order marks arrived", () => {
   const g = grade([theory("UCOM-501", { eseMax: 100 }), theory("UCOM-502")], [["UCOM-502", 30, 38], ["UCOM-501", 30, 38]]);
   assert.equal(g.r.grace.pool, 2);
@@ -69,6 +81,24 @@ test("seriatim follows the CMF Sequence before course code", () => {
   const g = grade([theory("UPHY-201", { sequence: "3" }), theory("UCHM-203", { sequence: "4" })], [["UPHY-201", 30, 38], ["UCHM-203", 30, 38]]);
   assert.equal(g.paper("UPHY-201").grace.marks, 2);
   assert.equal(g.paper("UCHM-203").grace, undefined);
+});
+
+test("the pool goes to the paper with more credits first, whatever the seriatim order", () => {
+  // As 26030105003: pool 3.4 (two papers out of 60 and others), UENG-101 (3 credits, 38%) comes first in seriatim,
+  // UBBA-101 (4 credits, 37%) after it. Only one can be covered: the 4-credit paper gets it.
+  const courses = [theory("A-101", { credits: 3, eseMax: 100, sequence: "1" }), theory("B-101", { credits: 4, eseMax: 100, sequence: "2" }), theory("C-101", { credits: 4, eseMax: 140, sequence: "3" })];
+  const g = grade(courses, [["A-101", 30, 38], ["B-101", 30, 37], ["C-101", 40, 100]]);
+  assert.equal(g.r.grace.pool, 3.4);
+  assert.deepEqual([g.paper("B-101").grace?.marks, g.paper("B-101").result.status], [3, "Pass"]);
+  assert.deepEqual([g.paper("A-101").grace, g.paper("A-101").result.status], [undefined, "Fails"]);
+  assert.match(g.codes(EXCEPTION.GRACE_NOT_AVAILABLE)[0].message, /^A-101 needs 2 grace points, but only 0.4/);
+});
+
+test("papers with the same credits are graced in seriatim, and a smaller paper still gets what is left", () => {
+  const courses = [theory("A-101", { credits: 2, sequence: "1" }), theory("B-101", { credits: 4, sequence: "2" }), theory("C-101", { credits: 4, sequence: "3" })];
+  const g = grade(courses, [["A-101", 30, 39], ["B-101", 30, 38], ["C-101", 30, 38]]);
+  assert.equal(g.r.grace.pool, 3);
+  assert.deepEqual(["B-101", "C-101", "A-101"].map(c => g.paper(c).grace?.marks ?? null), [2, null, 1]);
 });
 
 test("a paper out of 50 makes the pool 4.5 and its shortfall costs percentage points, not marks", () => {

@@ -17,13 +17,14 @@ export async function onRequestGet({ env, params }) {
       file_url IS NOT NULL, in_master, status, paper_code, students, marks_count, last_checked_at, last_changes, last_error, own_max, fetched_max FROM marksheets
       WHERE session_id = ? ORDER BY component, programme, course_code, campus`).bind(params.sid).raw(),
     all(db, "SELECT * FROM marksheet_runs WHERE session_id = ? ORDER BY id DESC LIMIT 10", params.sid),
-    first(db, "SELECT marks_dirty FROM exam_sessions WHERE id = ?", params.sid)
+    first(db, "SELECT marks_dirty, daily_paused_at, daily_paused_by FROM exam_sessions WHERE id = ?", params.sid)
   ]);
   const rowCounts = { CIE: 0, ESE: 0 };
   const COMPONENT = SHEET_FIELDS.indexOf("component"), MARKS = SHEET_FIELDS.indexOf("marksCount");
   for (const s of sheets) if (s[MARKS] && s[COMPONENT] in rowCounts) rowCounts[s[COMPONENT]] += s[MARKS];
   return json({
     marksDirty: !!session?.marks_dirty,
+    daily: { paused: !!session?.daily_paused_at, pausedAt: session?.daily_paused_at ?? null, pausedBy: session?.daily_paused_by ?? null },
     rowCounts,
     masters: masters.map(m => ({ id: m.id, kind: m.kind || "master", component: m.component, campus: m.campus, spreadsheetId: m.spreadsheet_id, sheetName: m.sheet_name, title: m.title,
       lastReadAt: m.last_read_at, rowCount: m.row_count, lastError: m.last_error })),

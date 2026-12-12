@@ -157,7 +157,7 @@ function checkWeightages(courses, reference, raise) {
 
 export function processSession({
   reference, students, cie = [], ese = [], overrides = [],
-  policy = POLICY.DEFAULT, thresholds = DEFAULT_THRESHOLDS, batchFilter = null, gracePool = null
+  policy = POLICY.DEFAULT, thresholds = DEFAULT_THRESHOLDS, batchFilter = null, gracePool = null, grace: graceOn = true
 }) {
   const exceptions = [];
   const raise = (code, severity, scope, message, details = {}) =>
@@ -359,7 +359,8 @@ export function processSession({
     const budget = gracePool ? gracePool(regdNo, computed) : null;
     const pool = gracePool ? budget?.pool ?? 0 : gracePoolOf(computed);
     const available = gracePool ? budget?.available ?? 0 : pool;
-    const grace = applyGrace(computed, {
+    // A session can be set to give no grace (Grading rules; April 2026, to match the results published then).
+    const grace = !graceOn ? { used: 0, left: 0, graced: [], refused: [], noType: [] } : applyGrace(computed, {
       available, reference,
       recompute: (paper, eseGraced) => computePaper({ cie: paper.cieRaw, ese: paper.eseRaw, eseGraced }, paper.course, reference,
         skipValidation.has(paper.paperCode) ? { ...policy, invalidMark: "compute" } : policy, paper.overrides)
@@ -410,7 +411,7 @@ export function processSession({
     // Credits confirmed against the SMF Sem-Credits: lets the student go ahead past a course not received (finalizeSession).
     const creditsComplete = isNum(student.semCredits) && student.semCredits > 0 && s.sumCredits === student.semCredits;
     results.push({ ...s, creditsComplete, batchKey: key, effectiveBatch: p.effectiveBatch, papers: computed,
-      grace: { pool, available, used: grace.used, left: grace.left, refused: grace.refused.length, ...(budget ? { usedBefore: budget.usedBefore, attempt: budget.attempt, terminal: budget.terminal } : {}) } });
+      grace: { pool, available, used: grace.used, left: grace.left, refused: grace.refused.length, ...(graceOn ? {} : { off: true }), ...(budget ? { usedBefore: budget.usedBefore, attempt: budget.attempt, terminal: budget.terminal } : {}) } });
   }
 
   return finalizeSession(results, exceptions, overrides);

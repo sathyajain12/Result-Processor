@@ -6,7 +6,7 @@ import {
   processSession, mergeSupplementary, compactPaper, buildReference, computeCgpa, supplementaryGrace, isPostgraduate, POLICY, ENGINE_VERSION, STUDENT_STATE,
   sldOverrides, ownMaxOverrides
 } from "../../engine/src/index.js";
-import { effectiveThresholds } from "../functions/_lib/thresholds.js";
+import { effectiveThresholds, graceOn } from "../functions/_lib/thresholds.js";
 
 export { ENGINE_VERSION };
 export const SUPP_POLICY = Object.freeze({ ...POLICY.DEFAULT, expectFromCmf: false });
@@ -95,7 +95,8 @@ export function buildInputs({ tables, courses, students, marks, markEdits, sld, 
     value: o.value !== null && o.value !== "" && !isNaN(Number(o.value)) ? Number(o.value) : o.value, reason: o.reason
   }))];
 
-  return { reference, students: studentMap, cie, ese, overrides: overrideList, previous: previousMap(previous), thresholds: effectiveThresholds(thresholds) };
+  return { reference, students: studentMap, cie, ese, overrides: overrideList, previous: previousMap(previous), thresholds: effectiveThresholds(thresholds),
+    grace: graceOn(thresholds) };
 }
 
 // Grades everything. A supplementary needs `base` (each student's approved base result), its `attempt` number and,

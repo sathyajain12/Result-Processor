@@ -12,6 +12,8 @@ export async function onRequestPost({ env, request, params, data }) {
   requireRole(data.user, "operator");
   const db = env.DB;
   const body = await readJson(request).catch(() => ({}));
+  const paused = await first(db, "SELECT daily_paused_at FROM exam_sessions WHERE id = ?", params.sid);
+  if (paused?.daily_paused_at) throw new HttpError(409, "Fetching is stopped for this session. Click Start fetching on the Mark sheets page first.");
   const component = body.component === "CIE" || body.component === "ESE" ? body.component : null;
   let runRow = body.runId ? await first(db, "SELECT * FROM marksheet_runs WHERE id = ? AND session_id = ?", Number(body.runId), params.sid) : null;
   if (body.runId && !runRow) throw new HttpError(404, "Fetch run not found");

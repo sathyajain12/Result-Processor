@@ -12,4 +12,10 @@ export function effectiveThresholds(stored) {
   return Object.fromEntries(Object.keys(DEFAULT_THRESHOLDS).map(k => [k, typeof s[k] === "number" ? s[k] : DEFAULT_THRESHOLDS[k]]));
 }
 
+// Whether the session gives grace marks: on unless the stored rules say grace: false (set on the Grading rules page).
+export function graceOn(stored) {
+  const s = typeof stored === "string" ? parseJson(stored, {}) : stored || {};
+  return s.grace !== false;
+}
+
 export { DEFAULT_THRESHOLDS };

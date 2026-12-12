@@ -423,12 +423,12 @@ export async function fetchBatch(env, sessionId, { limit = 25, runId, before, co
   return { ...totals, remaining: n };
 }
 
-// The daily job: for every open session that uses Mark sheets, check sheets not checked in the last 20 hours,
+// The daily job: for every open session that uses Mark sheets and whose morning check is not stopped, check sheets not checked in the last 20 hours,
 // within a per-run budget (Google read limits and Cloudflare sub-request limits). It runs every few minutes in
 // the early morning until each session is done, then recomputes sessions whose marks changed.
 export async function runDaily(env, { budget = Number(env.DAILY_BUDGET) || 2, compute } = {}) {
   const db = env.DB;
-  const sessions = await all(db, "SELECT DISTINCT s.id FROM exam_sessions s JOIN marksheet_masters m ON m.session_id = s.id WHERE s.status = 'open'");
+  const sessions = await all(db, "SELECT DISTINCT s.id FROM exam_sessions s JOIN marksheet_masters m ON m.session_id = s.id WHERE s.status = 'open' AND s.daily_paused_at IS NULL");
   const summary = [];
   for (const { id } of sessions) {
     if (budget <= 0) break;

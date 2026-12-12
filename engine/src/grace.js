@@ -2,8 +2,9 @@ import { STATUS, CALC_TYPE } from "./constants.js";
 import { isNum, roundSheets } from "./math.js";
 import { seriatimOrder } from "./course.js";
 
-// Grace marks. A student gets a pool of 1% of the total ESE maximum of the semester's papers, spent in seriatim on failed
-// Theory papers less than 4 points below a pass mark: the Gracing Policy's "> 36% and < 40%" at a pass mark of 40.
+// Grace marks. A student gets a pool of 1% of the total ESE maximum of the semester's papers, spent on failed Theory
+// papers less than 4 points below a pass mark, the paper with the most credits first, then in seriatim (the user's
+// decision, 26 Nov 2026: when the pool cannot cover every paper, the one with the bigger credit is graced): the Gracing Policy's "> 36% and < 40%" at a pass mark of 40.
 // A paper takes one kind of grace, and only if it then passes:
 //   ESE grace   ESE % is raised to its pass mark; costs the ESE shortfall.
 //   COMB grace  ESE % is raised, a whole point at a time, to the lowest at which the paper passes (COMB rounded as the
@@ -41,6 +42,9 @@ const inWindow = (value, pass) => isNum(value) && isNum(pass) && value < pass &&
 // The marks an ESE % stands for, which is how computePaper takes a graced ESE.
 const marksAt = (pct, max) => roundSheets((pct * max) / 100, 4);
 
+// The order the pool is spent in: most credits first, then seriatim (CMF Sequence, then course code).
+const creditsOf = p => { const c = effective(p)?.credits ?? p.result?.credits; return isNum(c) ? c : 0; };
+const byCredits = (a, b) => creditsOf(b) - creditsOf(a) || seriatim(a, b);
 const seriatim = (a, b) => seriatimOrder({ sequence: a.course?.sequence, code: a.paperCode }, { sequence: b.course?.sequence, code: b.paperCode });
 
 // 1% of the ESE maximum of the semester's papers. Works on computed or stored papers. Viva and project papers count
@@ -85,7 +89,7 @@ export function applyGrace(papers, { available, reference, recompute }) {
   let left = marksOf(available);
   const graced = [], refused = [], noType = [];
 
-  for (const p of [...papers].sort(seriatim)) {
+  for (const p of [...papers].sort(byCredits)) {
     const c = effective(p);
     const r = p.result;
     if (!hasEse(c) || r.status !== STATUS.FAIL || !isNum(p.eseRaw)) continue;
